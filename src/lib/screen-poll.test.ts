@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createPollHub, pollFailureNotice, type PollClock } from "./screen-poll.ts";
+import {
+  createPollHub,
+  pollFailureNotice,
+  setPollErrorGuard,
+  type PollClock,
+} from "./screen-poll.ts";
 
 function fakeClock(online = true) {
   let now = 0;
@@ -32,7 +37,8 @@ function fakeClock(online = true) {
       for (;;) {
         let due: { id: number; at: number; fn: () => void } | null = null;
         for (const [id, timer] of timers) {
-          if (timer.at <= now && (!due || timer.at < due.at)) due = { id, at: timer.at, fn: timer.fn };
+          if (timer.at <= now && (!due || timer.at < due.at))
+            due = { id, at: timer.at, fn: timer.fn };
         }
         if (!due) break;
         timers.delete(due.id);
@@ -218,6 +224,26 @@ test("a full database pool never becomes a blocking notice", () => {
   const raw = "(EMAXCONNSESSION) max clients reached in session mode";
   assert.equal(pollFailureNotice(8, raw), null);
   assert.equal(pollFailureNotice(8, "Связь прервалась"), null);
+});
+
+test("a handled not-paired error does not slow the next poll", async () => {
+  const time = fakeClock(true);
+  const hub = createPollHub(time.clock);
+  let calls = 0;
+  setPollErrorGuard((error) => error instanceof Error && error.message === "not_paired");
+  try {
+    hub.acquire("activity", 1_000, async () => {
+      calls += 1;
+      if (calls === 1) throw new Error("not_paired");
+    });
+    await hub.settled();
+    assert.equal(calls, 1);
+    time.advance(1_000);
+    await hub.settled();
+    assert.equal(calls, 2);
+  } finally {
+    setPollErrorGuard(() => false);
+  }
 });
 
 test("refreshOpenScreens is a no-op while hidden and refreshes when visible", async () => {

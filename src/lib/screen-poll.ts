@@ -12,6 +12,13 @@ export const PAIR_POLL_MS = 4 * 60 * 60 * 1000;
 
 const BACKOFF_CAP = 4;
 
+let swallowPollError: (error: unknown) => boolean = () => false;
+
+/** When this returns true, the poll treats the error as handled and does not back off. */
+export function setPollErrorGuard(fn: (error: unknown) => boolean) {
+  swallowPollError = fn;
+}
+
 /** A background refresh stays quiet until this many misses in a row. */
 export const POLL_NOTICE_AFTER_FAILURES = 4;
 
@@ -80,7 +87,11 @@ export function createPollHub(clock: PollClock) {
       try {
         await refresh();
         slot.failures = 0;
-      } catch {
+      } catch (error) {
+        if (swallowPollError(error)) {
+          slot.failures = 0;
+          return;
+        }
         slot.failures = Math.min(slot.failures + 1, 2);
       }
     })().finally(() => {
@@ -168,7 +179,15 @@ export function createPollHub(clock: PollClock) {
     return count;
   }
 
-  return { acquire, retarget, refreshOpenScreens, refreshScreen, onVisibilityEvent, settled, timerCount };
+  return {
+    acquire,
+    retarget,
+    refreshOpenScreens,
+    refreshScreen,
+    onVisibilityEvent,
+    settled,
+    timerCount,
+  };
 }
 
 function browserOnline() {

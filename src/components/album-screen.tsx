@@ -44,6 +44,7 @@ import {
 import { SheetHeader } from "@/components/sheet-header";
 import { shareToChat } from "@/lib/chat-nav";
 import { useCouple, usePlayerColors } from "@/lib/couple-store";
+import { absorbUnpaired } from "@/lib/pair-end";
 import { pieceBg, pieceText } from "@/lib/pair-color";
 import { LIST_POLL_MS, refreshScreen, useScreenPoll } from "@/lib/screen-poll";
 
@@ -156,7 +157,8 @@ export function AlbumScreen({ onBack }: { onBack: () => void }) {
           await editAlbumPhotos({ data: { albumId, add: [photo.id] } });
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : "Фото не сохранилось");
+        if (absorbUnpaired(err)) return;
+        setError(err instanceof Error && /[а-яё]/i.test(err.message) ? err.message : "Фото не сохранилось");
       }
       setUpload({ done: index + 1, total: files.length, fraction: 1 });
     }
@@ -819,7 +821,8 @@ export function AlbumScreen({ onBack }: { onBack: () => void }) {
     try {
       setTrash(await getAlbumTrash());
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не вышло");
+      if (absorbUnpaired(err)) return;
+      setError(err instanceof Error && /[а-яё]/i.test(err.message) ? err.message : "Не вышло");
     }
   }
 
@@ -829,7 +832,8 @@ export function AlbumScreen({ onBack }: { onBack: () => void }) {
     try {
       await action();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Не вышло");
+      if (absorbUnpaired(err)) return;
+      setError(err instanceof Error && /[а-яё]/i.test(err.message) ? err.message : "Не вышло");
     }
     const ticket = ++epoch.current;
     try {
@@ -840,7 +844,8 @@ export function AlbumScreen({ onBack }: { onBack: () => void }) {
       );
       if (pageRef.current === "trash") setTrash(await getAlbumTrash());
     } catch (err) {
-      if (ticket === epoch.current) setError(err instanceof Error ? err.message : "Не вышло");
+      if (absorbUnpaired(err)) return;
+      if (ticket === epoch.current) setError(err instanceof Error && /[а-яё]/i.test(err.message) ? err.message : "Не вышло");
     }
   }
 

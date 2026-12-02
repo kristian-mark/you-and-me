@@ -716,6 +716,17 @@ export const useCouple = create<CoupleState>()(
           deletedTaskIds: [],
           deletedWishIds: [],
           partnerUserId: null,
+          partnerName: FALLBACK_PARTNER_NAME,
+          partnerColor: null,
+          partnerBirthday: "",
+          partnerBirthdayEdits: 0,
+          pairedAt: null,
+          quiz: { index: 0, myAnswers: [], partnerAnswers: [], consented: false },
+          daily: { date: "", questionId: "real", skippedIds: [], history: [] },
+          chat: [],
+          chatUnread: 0,
+          chatTarget: null,
+          activity: emptyActivity(),
         }),
       setMyBirthday: (iso) => {
         const value = iso.trim();

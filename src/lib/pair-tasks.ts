@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { taskActivityAction, taskContentSame } from "@/lib/activity-model";
 import type { Task } from "@/lib/couple-store";
-import { myPairId, stillInPair } from "@/lib/pair-access";
+import { requirePairId, stillInPair } from "@/lib/pair-access";
 import { assertSafeId, eqFilter, sbDelete, sbInsert, sbPatch, sbSelect } from "@/lib/supabase-app";
 
 type Payload = Partial<Task> & { deleted?: boolean };
@@ -119,9 +119,11 @@ async function writeTask(userId: string, pairId: string, task: Task, deleted: bo
 export const listPairTasks = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<Task[]> => {
-    const pairId = await myPairId(context.userId);
-    if (!pairId) return [];
-    const rows = await sbSelect<Row>("app_tasks", `${eqFilter("pair_id", pairId)}&select=*&order=updated_at.desc`);
+    const pairId = await requirePairId(context.userId);
+    const rows = await sbSelect<Row>(
+      "app_tasks",
+      `${eqFilter("pair_id", pairId)}&select=*&order=updated_at.desc`,
+    );
     return rows.map(parseTask);
   });
 
@@ -129,8 +131,7 @@ export const savePairTask = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((task: Task) => task)
   .handler(async ({ context, data: task }) => {
-    const pairId = await myPairId(context.userId);
-    if (!pairId) return task;
+    const pairId = await requirePairId(context.userId);
     return writeTask(context.userId, pairId, task, false);
   });
 
@@ -138,8 +139,7 @@ export const deletePairTask = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((id: string) => assertSafeId(id))
   .handler(async ({ context, data: id }) => {
-    const pairId = await myPairId(context.userId);
-    if (!pairId) return;
+    const pairId = await requirePairId(context.userId);
     const existing = await rowById(id);
     if (!existing || payloadOf(existing).deleted) return;
     if (existing.pair_id !== pairId) throw new Error("Чужая задача");

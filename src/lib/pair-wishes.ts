@@ -2,7 +2,7 @@ import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { wishActivityAction, wishContentSame } from "@/lib/activity-model";
 import type { Wish } from "@/lib/couple-store";
-import { myPairId, stillInPair } from "@/lib/pair-access";
+import { requirePairId, stillInPair } from "@/lib/pair-access";
 import {
   assertSafeId,
   downloadWishPhoto,
@@ -103,9 +103,11 @@ async function photoForSave(pairId: string, wish: Wish) {
 export const listPairWishes = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<Wish[]> => {
-    const pairId = await myPairId(context.userId);
-    if (!pairId) return [];
-    const rows = await sbSelect<Row>("app_wishes", `${eqFilter("pair_id", pairId)}&select=*&order=updated_at.desc`);
+    const pairId = await requirePairId(context.userId);
+    const rows = await sbSelect<Row>(
+      "app_wishes",
+      `${eqFilter("pair_id", pairId)}&select=*&order=updated_at.desc`,
+    );
     return rows.map(parseWish);
   });
 
@@ -113,8 +115,7 @@ export const savePairWish = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((wish: Wish) => wish)
   .handler(async ({ context, data: wish }) => {
-    const pairId = await myPairId(context.userId);
-    if (!pairId) return wish;
+    const pairId = await requirePairId(context.userId);
     const id = assertSafeId(wish.id);
     const existing = await rowById(id);
     if (existing && existing.pair_id !== pairId) throw new Error("Чужая хотелка");
@@ -164,15 +165,16 @@ export const savePairWish = createServerFn({ method: "POST" })
       return { ...wish, id, photo: photo.photo, photoPath: photo.photoPath };
     }
     const saved = await rowById(id);
-    return saved ? parseWish(saved) : { ...wish, id, photo: photo.photo, photoPath: photo.photoPath };
+    return saved
+      ? parseWish(saved)
+      : { ...wish, id, photo: photo.photo, photoPath: photo.photoPath };
   });
 
 export const deletePairWish = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((id: string) => assertSafeId(id))
   .handler(async ({ context, data: id }) => {
-    const pairId = await myPairId(context.userId);
-    if (!pairId) return;
+    const pairId = await requirePairId(context.userId);
     const existing = await rowById(id);
     if (!existing || payloadOf(existing).deleted) return;
     if (existing.pair_id !== pairId) throw new Error("Чужая хотелка");
@@ -198,8 +200,7 @@ export const getWishPhoto = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((id: string) => assertSafeId(id))
   .handler(async ({ context, data: id }) => {
-    const pairId = await myPairId(context.userId);
-    if (!pairId) return "";
+    const pairId = await requirePairId(context.userId);
     const row = await rowById(id);
     if (!row || row.pair_id !== pairId || payloadOf(row).deleted) return "";
     const path = row.photo_path;

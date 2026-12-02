@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { NotPairedError } from "@/lib/not-paired";
 import { membershipOf } from "@/lib/pair-access";
 import { assertSafeId, eqFilter, sbInsert, sbPatch, sbSelect } from "@/lib/supabase-app";
 import {
@@ -34,7 +35,9 @@ type AnswerRow = {
 
 function parseSkipped(raw: unknown) {
   if (!Array.isArray(raw)) return [];
-  return raw.filter((item): item is string => typeof item === "string" && item.length > 0 && item.length <= 16);
+  return raw.filter(
+    (item): item is string => typeof item === "string" && item.length > 0 && item.length <= 16,
+  );
 }
 
 function toOpen(row: OpenRow): DailyOpen {
@@ -117,7 +120,12 @@ async function resolveOpen(
   return { open: loaded.open, answers: loaded.answers };
 }
 
-function viewOf(userId: string, partnerId: string | null, open: DailyOpen, answers: DailyAnswerRow[]) {
+function viewOf(
+  userId: string,
+  partnerId: string | null,
+  open: DailyOpen,
+  answers: DailyAnswerRow[],
+) {
   return snapshotDaily({ viewerId: userId, partnerId, open, answers });
 }
 
@@ -125,14 +133,13 @@ async function readDaily(userId: string): Promise<DailySnapshot> {
   const me = await membershipOf(userId);
   const pair = me?.pair ?? null;
   const pairId = me?.pairId ?? null;
-  if (!pair || !pairId) {
-    const open = advanceDaily({
-      now: new Date(),
-      open: null,
-      answers: [],
-      memberIds: [userId],
-    }).open;
-    return viewOf(userId, null, open, []);
+  if (
+    !pair ||
+    !pair.b_user_id ||
+    !pairId ||
+    (pair.a_user_id !== userId && pair.b_user_id !== userId)
+  ) {
+    throw new NotPairedError();
   }
   const members = memberIds(pair);
   const partnerId = members.find((id) => id !== userId) ?? null;
@@ -142,13 +149,19 @@ async function readDaily(userId: string): Promise<DailySnapshot> {
 
 function parseSubmit(input: unknown) {
   if (!input || typeof input !== "object") throw new Error("Пустой ответ");
-  const raw = input as { body?: unknown; answeredAt?: unknown; dayKey?: unknown; questionId?: unknown };
+  const raw = input as {
+    body?: unknown;
+    answeredAt?: unknown;
+    dayKey?: unknown;
+    questionId?: unknown;
+  };
   const body = typeof raw.body === "string" ? raw.body.trim() : "";
   if (!body || body.length > 4000) throw new Error("Нужен ответ, короче 4000 знаков");
   if (isPlaceholderPartnerAnswer(body)) throw new Error("Это не ответ");
   const dayKey = raw.dayKey == null || raw.dayKey === "" ? null : raw.dayKey;
   const questionId = raw.questionId == null || raw.questionId === "" ? null : raw.questionId;
-  if (typeof dayKey === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(dayKey)) throw new Error("Некорректная дата");
+  if (typeof dayKey === "string" && !/^\d{4}-\d{2}-\d{2}$/.test(dayKey))
+    throw new Error("Некорректная дата");
   if (dayKey != null && typeof dayKey !== "string") throw new Error("Некорректная дата");
   if (typeof questionId === "string" && (questionId.length < 1 || questionId.length > 16)) {
     throw new Error("Не тот вопрос");
@@ -180,7 +193,7 @@ export const submitCoupleDaily = createServerFn({ method: "POST" })
   .validator(parseSubmit)
   .handler(async ({ context, data }): Promise<DailySnapshot> => {
     const me = await membershipOf(context.userId);
-    if (!me?.pair || !me.pairId) throw new Error("Сначала соединитесь парой");
+    if (!me?.pair?.b_user_id || !me.pairId) throw new NotPairedError();
     const members = memberIds(me.pair);
     const now = new Date();
     const resolved = await resolveOpen(me.pairId, members, now);
@@ -236,7 +249,7 @@ export const skipCoupleDaily = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .handler(async ({ context }): Promise<DailySnapshot> => {
     const me = await membershipOf(context.userId);
-    if (!me?.pair || !me.pairId) throw new Error("Сначала соединитесь парой");
+    if (!me?.pair?.b_user_id || !me.pairId) throw new NotPairedError();
     const members = memberIds(me.pair);
     const partnerId = members.find((id) => id !== context.userId) ?? null;
     const resolved = await resolveOpen(me.pairId, members, new Date());

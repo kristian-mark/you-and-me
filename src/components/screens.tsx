@@ -59,7 +59,8 @@ import { shareToChat, useOpenChatTarget } from "@/lib/chat-nav";
 import { useCouple, usePlayerColors, viewedOwner, viewedWishOwner, type CheckList, type Task, type TaskOwner, type Wish } from "@/lib/couple-store";
 import { capitalRu, formatRuDay, formatRuWeekday, RU_MONTHS, toIsoDate } from "@/lib/dates";
 import { pieceBg, pieceCss, type PieceColor } from "@/lib/pair-color";
-import { leaveSharedPair } from "@/lib/leave-pair";
+import { LeavePairConfirm } from "@/components/leave-pair-confirm";
+import { absorbUnpaired } from "@/lib/pair-end";
 import { refreshPairTasks, refreshPairWishes } from "@/lib/pair-live";
 import { openCompatibilityQuiz } from "@/lib/quiz-live";
 import { quizNudge } from "@/lib/quiz-sync";
@@ -79,7 +80,9 @@ export function TasksScreen() {
   const deleteTask = useCouple((s) => s.deleteTask);
   const removeTask = (id: string) => {
     deleteTask(id);
-    void deletePairTask({ data: id }).catch(() => undefined);
+    void deletePairTask({ data: id }).catch((error: unknown) => {
+      absorbUnpaired(error);
+    });
   };
   const openTaskId = useCouple((s) => s.openTaskId);
   const openTask = useCouple((s) => s.openTask);
@@ -1221,7 +1224,9 @@ function WishDetail({
                 onClick={() => {
                   setMenu(false);
                   deleteWish(wish.id);
-                  void deletePairWish({ data: wish.id }).catch(() => undefined);
+                  void deletePairWish({ data: wish.id }).catch((error: unknown) => {
+                    absorbUnpaired(error);
+                  });
                   onBack();
                 }}
                 className="block w-full px-4 py-3 text-left text-pink"
@@ -1750,6 +1755,7 @@ function BirthdaySettings({ onBack }: { onBack: () => void }) {
   const myLocked = Boolean(myBirthday) && myBirthdayEdits >= 1;
   const partnerLocked = Boolean(partnerBirthday) && partnerBirthdayEdits >= 1;
   const joined = useCouple((s) => s.joined);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const saveMine = (iso: string) => {
     const ok = setMyBirthday(iso);
     if (ok) void saveMyProfile({ data: { birthday: iso } }).catch(() => undefined);
@@ -1803,11 +1809,12 @@ function BirthdaySettings({ onBack }: { onBack: () => void }) {
       />
       <button
         type="button"
-        onClick={() => void leaveSharedPair().catch(() => undefined)}
-        className="mt-4 min-h-11 w-full rounded-[22px] bg-raised py-4 text-[16px] text-muted"
+        onClick={() => setConfirmLeave(true)}
+        className="mt-4 min-h-11 w-full rounded-[22px] bg-raised px-4 py-4 text-[16px] break-words text-muted"
       >
         Выйти из пары
       </button>
+      {confirmLeave ? <LeavePairConfirm onCancel={() => setConfirmLeave(false)} /> : null}
     </section>
   );
 }

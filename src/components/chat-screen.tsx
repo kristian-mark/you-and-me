@@ -45,10 +45,17 @@ import {
   syncChat,
 } from "@/lib/chat-server";
 import { useCouple, usePlayerColors } from "@/lib/couple-store";
+import { absorbUnpaired } from "@/lib/pair-end";
 import { pieceBg } from "@/lib/pair-color";
 import { useScreenPoll } from "@/lib/screen-poll";
 
 type KeyboardFrame = { inset: number; offset: number };
+
+function chatBanner(error: unknown, fallback: string) {
+  if (absorbUnpaired(error)) return "";
+  if (error instanceof Error && /[а-яё]/i.test(error.message)) return error.message;
+  return fallback;
+}
 
 function useKeyboardFrame() {
   const [frame, setFrame] = useState<KeyboardFrame>({ inset: 0, offset: 0 });
@@ -166,7 +173,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
       await pull();
     } catch (error) {
       fails.current += 1;
-      if (fails.current >= 2) setBanner(error instanceof Error ? error.message : "Чат не ответил");
+      if (fails.current >= 2) setBanner(chatBanner(error, "Чат не ответил"));
       setReady(true);
       throw error;
     }
@@ -194,7 +201,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
         node.scrollTop += node.scrollHeight - before;
       });
     } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Чат не ответил");
+      setBanner(chatBanner(error, "Чат не ответил"));
     }
   }
 
@@ -219,7 +226,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
       void markChatRead({ data: saved.id }).catch(() => undefined);
     } catch (error) {
       setText((current) => current || draft);
-      setBanner(error instanceof Error ? error.message : "Не ушло");
+      setBanner(chatBanner(error, "Не ушло"));
     } finally {
       setBusy(false);
     }
@@ -240,7 +247,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
         setItems((current) => mergeThread(current, [saved], []));
       }
     } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Фото не ушло");
+      setBanner(chatBanner(error, "Фото не ушло"));
     } finally {
       setBusy(false);
     }
@@ -254,7 +261,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
       setAlbum(home.photos.filter((photo) => photo.thumbUrl).slice(0, 24));
     } catch (error) {
       setAlbum(null);
-      setBanner(error instanceof Error ? error.message : "Альбом не открылся");
+      setBanner(chatBanner(error, "Альбом не открылся"));
     }
   }
 
@@ -266,7 +273,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
       setItems((current) => mergeThread(current, [saved], []));
       stick.current = true;
     } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Не ушло");
+      setBanner(chatBanner(error, "Не ушло"));
     } finally {
       setBusy(false);
     }
@@ -351,7 +358,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
       const saved = await uploadChatVoice(blob, Math.min(duration, MAX_VOICE_MS));
       setItems((current) => mergeThread(current, [saved], []));
     } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Голосовое не ушло");
+      setBanner(chatBanner(error, "Голосовое не ушло"));
     } finally {
       setBusy(false);
     }
@@ -381,7 +388,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
       await deleteChatMessage({ data: message.id });
       setItems((current) => current.filter((item) => item.id !== message.id));
     } catch (error) {
-      setBanner(error instanceof Error ? error.message : "Не удалилось");
+      setBanner(chatBanner(error, "Не удалилось"));
     }
   }
 
