@@ -7,14 +7,14 @@ export const ACTIVITY_FEED_CAP = 30;
 /** Section cursor. A real target id is one item. */
 export const SECTION_MARK = "_";
 
-export const ACTIVITY_SECTIONS = ["tasks", "calendar", "wishes", "chat", "album", "question", "test"] as const;
+export const ACTIVITY_SECTIONS = ["tasks", "calendar", "wishes", "chat", "album", "question", "test", "pair"] as const;
 export type ActivitySection = (typeof ACTIVITY_SECTIONS)[number];
 
 /** Sections whose history already exists. The first look seeds a cursor so old rows stay quiet. */
 export const SEEDED_SECTIONS = ["album", "question", "test"] as const;
 
 /** Stored in app_activity_reads. Chat stays on app_chat_reads. */
-export const STORED_SECTIONS = ["tasks", "calendar", "wishes", "album", "question", "test"] as const;
+export const STORED_SECTIONS = ["tasks", "calendar", "wishes", "album", "question", "test", "pair"] as const;
 export type StoredSection = (typeof STORED_SECTIONS)[number];
 
 export const ACTIVITY_ACTIONS = [
@@ -33,6 +33,14 @@ export const ACTIVITY_ACTIONS = [
   "album",
   "quiz",
   "remind",
+  "breakup_request",
+  "breakup_refuse",
+  "breakup_cancel",
+  "breakup_expire",
+  "breakup_dissolve",
+  "breakup_auto",
+  "breakup_restore",
+  "breakup_restored",
 ] as const;
 export type ActivityAction = (typeof ACTIVITY_ACTIONS)[number];
 
@@ -65,7 +73,7 @@ const MALE_ENDING_A = new Set(["никита", "илья", "кузьма", "фо
 const SAFE_ID = /^[A-Za-z0-9_-]{1,80}$/;
 
 export function emptyActivityCounts(): ActivityCounts {
-  return { tasks: 0, calendar: 0, wishes: 0, chat: 0, album: 0, question: 0, test: 0 };
+  return { tasks: 0, calendar: 0, wishes: 0, chat: 0, album: 0, question: 0, test: 0, pair: 0 };
 }
 
 export function emptyActivity(): ActivitySnapshot {
@@ -126,6 +134,14 @@ export function activityText(name: string, item: Pick<ActivityItem, "section" | 
   const who = name.trim() || "Партнёр";
   const verb = (male: string, female: string) => partnerVerb(who, male, female);
   const of = quoted(item.title);
+  if (item.action === "breakup_request") return `${who} просит расторгнуть пару`;
+  if (item.action === "breakup_refuse") return `${who} ${verb("отказался", "отказалась")} расторгнуть пару`;
+  if (item.action === "breakup_cancel") return `${who} ${verb("отменил", "отменила")} расторжение`;
+  if (item.action === "breakup_expire") return "Срок запроса на расторжение вышел";
+  if (item.action === "breakup_dissolve") return `${who} ${verb("подтвердил", "подтвердила")} расторжение. Пара распалась`;
+  if (item.action === "breakup_auto") return "Пара расторгнута: три попытки не сработали";
+  if (item.action === "breakup_restore") return `${who} хочет восстановить пару`;
+  if (item.action === "breakup_restored") return "Пара снова вместе";
   if (item.action === "answered" || item.section === "question") {
     return `${who} ${verb("ответил", "ответила")} на вопрос дня`;
   }
@@ -237,7 +253,16 @@ export function withoutItem(snap: ActivitySnapshot, id: string): ActivitySnapsho
 
 export function bellTotal(chatUnread: number, counts: ActivityCounts) {
   const chat = Number.isFinite(chatUnread) ? Math.max(0, Math.floor(chatUnread)) : 0;
-  return chat + counts.tasks + counts.calendar + counts.wishes + counts.album + counts.question + counts.test;
+  return (
+    chat +
+    counts.tasks +
+    counts.calendar +
+    counts.wishes +
+    counts.album +
+    counts.question +
+    counts.test +
+    counts.pair
+  );
 }
 
 /** Album, daily question, and the quiz live under «Ещё». Chat keeps its own count. */
@@ -534,6 +559,36 @@ export function quizDrafts(row: {
     });
   }
   return out;
+}
+
+const NOTICE_ACTION = {
+  request: "breakup_request",
+  refuse: "breakup_refuse",
+  cancel: "breakup_cancel",
+  expire: "breakup_expire",
+  dissolve: "breakup_dissolve",
+  dissolve_auto: "breakup_auto",
+  restore_ask: "breakup_restore",
+  restore_done: "breakup_restored",
+} as const;
+
+export function noticeDraft(row: {
+  id: string;
+  actor_user_id: string;
+  kind: string;
+  created_at?: string | null;
+  title?: string | null;
+}): ActivityDraft | null {
+  const action = NOTICE_ACTION[row.kind as keyof typeof NOTICE_ACTION];
+  if (!action || !row.actor_user_id || !row.created_at) return null;
+  return {
+    section: "pair",
+    targetId: row.id,
+    actorId: row.actor_user_id,
+    at: row.created_at,
+    action,
+    title: row.title ?? "",
+  };
 }
 
 export function chatDraft(row: {

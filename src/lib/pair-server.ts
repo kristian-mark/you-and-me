@@ -1,11 +1,11 @@
 import { createServerFn } from "@tanstack/react-start";
+import { pairLife } from "@/lib/breakup-core";
+import type { ArchiveView } from "@/lib/archive-core";
+import type { BreakupView } from "@/lib/breakup-model";
 import { authMiddleware } from "@/lib/auth/middleware";
 import { ensureMembership, membershipOf, type ProfileRow } from "@/lib/pair-access";
 import { parsePieceColor, type PieceColor } from "@/lib/pair-color";
-import { assertSafeId, eqFilter, removeWishPhoto, sbDelete, sbInsert, sbPatch, sbSelect } from "@/lib/supabase-app";
-import { removePairAlbum } from "@/lib/album-core";
-import { removePairChat } from "@/lib/chat-core";
-import { deleteCoupleGames } from "@/lib/turn/server";
+import { assertSafeId, eqFilter, sbDelete, sbInsert, sbPatch, sbSelect } from "@/lib/supabase-app";
 
 export type PairProfile = {
   userId: string;
@@ -20,6 +20,11 @@ export type PairProfile = {
   seat: "a" | "b" | null;
   togetherSince: string | null;
   pairedAt: string | null;
+  gettingMarried: boolean;
+  weddingDate: string | null;
+  breakup: BreakupView | null;
+  archive: ArchiveView | null;
+  notice: { id: string; actorId: string; kind: string; title: string; at: string } | null;
   partner: {
     userId: string;
     displayName: string | null;
@@ -46,7 +51,8 @@ function dayOf(value: string | null | undefined) {
   return /^\d{4}-\d{2}-\d{2}$/.test(day) ? day : null;
 }
 
-async function profileView(userId: string): Promise<PairProfile> {
+export async function loadPairProfile(userId: string): Promise<PairProfile> {
+  const life = await pairLife(userId);
   const me = await ensureMembership(userId);
   let partner: PairProfile["partner"] = null;
   if (me.pair) {
@@ -77,13 +83,26 @@ async function profileView(userId: string): Promise<PairProfile> {
     seat: partner ? me.seat : null,
     togetherSince: dayOf(me.pair?.together_since),
     pairedAt: me.pair?.created_at ?? null,
+    gettingMarried: Boolean(me.pair?.getting_married),
+    weddingDate: dayOf(me.pair?.wedding_date),
+    breakup: life.pending,
+    archive: life.archive,
+    notice: life.notice
+      ? {
+          id: life.notice.id,
+          actorId: life.notice.actor_user_id,
+          kind: life.notice.kind,
+          title: life.notice.title,
+          at: life.notice.created_at,
+        }
+      : null,
     partner,
   };
 }
 
 export const getMyPair = createServerFn({ method: "GET" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<PairProfile> => profileView(context.userId));
+  .handler(async ({ context }): Promise<PairProfile> => loadPairProfile(context.userId));
 
 export const saveMyProfile = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
@@ -103,7 +122,7 @@ export const saveMyProfile = createServerFn({ method: "POST" })
     if (Object.keys(patch).length) {
       await sbPatch("app_profiles", eqFilter("user_id", context.userId), patch);
     }
-    return profileView(context.userId);
+    return loadPairProfile(context.userId);
   });
 
 export const saveTogetherSince = createServerFn({ method: "POST" })
@@ -123,7 +142,25 @@ export const saveTogetherSince = createServerFn({ method: "POST" })
       { together_since: data },
     );
     if (!patched.length) throw new Error("Дату пары не удалось сохранить");
-    return profileView(context.userId);
+    return loadPairProfile(context.userId);
+  });
+
+export const savePairPlan = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { gettingMarried?: boolean; weddingDate?: string | null }) => {
+    const weddingDate = input.weddingDate ?? null;
+    if (weddingDate !== null && !/^\d{4}-\d{2}-\d{2}$/.test(weddingDate)) throw new Error("Некорректная дата");
+    return { gettingMarried: Boolean(input.gettingMarried), weddingDate };
+  })
+  .handler(async ({ context, data }): Promise<PairProfile> => {
+    const me = await membershipOf(context.userId);
+    if (!me?.pairId) throw new Error("Сначала соединитесь парой");
+    const patched = await sbPatch("app_pairs", eqFilter("id", assertSafeId(me.pairId)), {
+      getting_married: data.gettingMarried,
+      wedding_date: data.gettingMarried ? data.weddingDate : null,
+    });
+    if (!patched.length) throw new Error("Дату свадьбы не удалось сохранить");
+    return loadPairProfile(context.userId);
   });
 
 export const joinByInvite = createServerFn({ method: "POST" })
@@ -157,7 +194,7 @@ export const joinByInvite = createServerFn({ method: "POST" })
         });
         throw new Error("Сначала выйди из своей пары");
       }
-      return profileView(context.userId);
+      return loadPairProfile(context.userId);
     }
 
     const pairId = crypto.randomUUID();
@@ -185,34 +222,12 @@ export const joinByInvite = createServerFn({ method: "POST" })
       await sbDelete("app_pairs", eqFilter("id", pairId));
       throw new Error("Сначала выйди из своей пары");
     }
-    return profileView(context.userId);
+    return loadPairProfile(context.userId);
   });
 
+/** Kept so an old client cannot wipe the pair. The breakup flow is the only exit. */
 export const leavePairRemote = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .handler(async ({ context }): Promise<PairProfile> => {
-    const me = await ensureMembership(context.userId);
-    const pairId = me.pairId;
-    if (!pairId) return profileView(context.userId);
-    await removePairAlbum(pairId);
-    await removePairChat(pairId);
-    const wishes = await sbSelect<{ photo_path: string | null }>(
-      "app_wishes",
-      `${eqFilter("pair_id", pairId)}&select=photo_path`,
-    );
-    await sbPatch("app_profiles", eqFilter("pair_id", pairId), { pair_id: null });
-    await sbDelete("app_tasks", eqFilter("pair_id", pairId));
-    await sbDelete("app_wishes", eqFilter("pair_id", pairId));
-    for (const wish of wishes) {
-      if (wish.photo_path?.startsWith(`${pairId}/`)) await removeWishPhoto(wish.photo_path);
-    }
-    await deleteCoupleGames(pairId);
-    await sbDelete("app_activity_reads", eqFilter("pair_id", pairId)).catch(() => undefined);
-    await sbDelete("app_daily_answers", eqFilter("pair_id", pairId));
-    await sbDelete("app_daily_open", eqFilter("pair_id", pairId));
-    await sbDelete("app_quiz", eqFilter("pair_id", pairId));
-    await sbDelete("app_pairs", eqFilter("id", pairId));
-    await sbDelete("app_tasks", eqFilter("pair_id", pairId));
-    await sbDelete("app_wishes", eqFilter("pair_id", pairId));
-    return profileView(context.userId);
+  .handler(async (): Promise<PairProfile> => {
+    throw new Error("Пара больше не удаляется сразу. Открой «Расторгнуть пару».");
   });

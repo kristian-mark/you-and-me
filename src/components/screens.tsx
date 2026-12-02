@@ -34,6 +34,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AlbumScreen } from "@/components/album-screen";
+import { MediaLocked } from "@/components/media-locked";
 import { ChatScreen } from "@/components/chat-screen";
 import { InChatRow } from "@/components/in-chat-row";
 import { NewListSheet } from "@/components/new-list-sheet";
@@ -1610,6 +1611,7 @@ const MORE = [
 export function MoreScreen() {
   const setMore = useCouple((s) => s.setMore);
   const moreOpen = useCouple((s) => s.moreOpen);
+  const breakup = useCouple((s) => s.breakup);
   const chatUnread = useCouple((s) => s.chatUnread);
   const activity = useCouple((s) => s.activity.counts);
   const partnerName = useCouple((s) => s.partnerName);
@@ -1625,7 +1627,12 @@ export function MoreScreen() {
   }
 
   if (moreOpen === "album") {
+    if (breakup) return <MediaLocked title="Альбом" onBack={() => setMore(null)} />;
     return <AlbumScreen onBack={() => setMore(null)} />;
+  }
+
+  if (moreOpen === "files") {
+    if (breakup) return <MediaLocked title="Файлы" onBack={() => setMore(null)} />;
   }
 
   if (moreOpen === "notes") {
@@ -1812,7 +1819,7 @@ function BirthdaySettings({ onBack }: { onBack: () => void }) {
         onClick={() => setConfirmLeave(true)}
         className="mt-4 min-h-11 w-full rounded-[22px] bg-raised px-4 py-4 text-[16px] break-words text-muted"
       >
-        Выйти из пары
+        Расторгнуть пару
       </button>
       {confirmLeave ? <LeavePairConfirm onCancel={() => setConfirmLeave(false)} /> : null}
     </section>

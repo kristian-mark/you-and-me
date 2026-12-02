@@ -8,6 +8,7 @@ import {
   ImagePlus,
   Images,
   ListChecks,
+  Lock,
   Mic,
   Plus,
   Send,
@@ -26,6 +27,7 @@ import {
   chatClock,
   groupByDay,
   latestOwn,
+  albumLinkNeedsRefresh,
   mediaNeedsRefresh,
   mergeThread,
   partnerReadMine,
@@ -44,6 +46,8 @@ import {
   sendChatText,
   syncChat,
 } from "@/lib/chat-server";
+import { useBreakupInset } from "@/components/breakup-banner";
+import { isBreakupLockedError } from "@/lib/breakup-model";
 import { useCouple, usePlayerColors } from "@/lib/couple-store";
 import { absorbUnpaired } from "@/lib/pair-end";
 import { pieceBg } from "@/lib/pair-color";
@@ -53,6 +57,7 @@ type KeyboardFrame = { inset: number; offset: number };
 
 function chatBanner(error: unknown, fallback: string) {
   if (absorbUnpaired(error)) return "";
+  if (isBreakupLockedError(error)) return "Альбом закрыт, пока идёт расторжение";
   if (error instanceof Error && /[а-яё]/i.test(error.message)) return error.message;
   return fallback;
 }
@@ -86,6 +91,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
   const setUnread = useCouple((s) => s.setChatUnread);
   const colors = usePlayerColors();
   const keyboard = useKeyboardFrame();
+  const bannerH = useBreakupInset();
   const [items, setItems] = useState<ChatDto[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
   const [partnerReadAt, setPartnerReadAt] = useState<string | null>(null);
@@ -102,6 +108,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
   const scroller = useRef<HTMLDivElement>(null);
   const stick = useRef(true);
   const itemsRef = useRef(items);
+  const cardRefresh = useRef(new Set<string>());
   const marked = useRef("");
   const fails = useRef(0);
   const recorder = useRef<MediaRecorder | null>(null);
@@ -155,13 +162,30 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
       }
     }
     setUnread(0);
-    const stale = itemsRef.current
+    const mediaIds = itemsRef.current
       .filter((item) => item.media && mediaNeedsRefresh(item.media.expiresAt))
-      .map((item) => item.id)
-      .slice(0, 40);
+      .map((item) => item.id);
+    const cardIds = itemsRef.current.flatMap((item) => {
+      const exp = item.card?.expiresAt;
+      if (!exp || !albumLinkNeedsRefresh(exp)) return [];
+      const key = `${item.id}:${exp}`;
+      if (cardRefresh.current.has(key)) return [];
+      cardRefresh.current.add(key);
+      return [item.id];
+    });
+    const stale = [...new Set([...mediaIds, ...cardIds])].slice(0, 40);
     if (stale.length) {
       const fresh = await refreshChatMedia({ data: stale }).catch(() => []);
       if (fresh.length) setItems((current) => mergeThread(current, fresh, []));
+      else if (cardIds.length) {
+        window.setTimeout(() => {
+          for (const id of cardIds) {
+            for (const key of cardRefresh.current) {
+              if (key.startsWith(`${id}:`)) cardRefresh.current.delete(key);
+            }
+          }
+        }, 15_000);
+      }
     }
     fails.current = 0;
     setBanner("");
@@ -398,8 +422,8 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <section
-      className="app-frame safe-pad fixed left-1/2 z-30 flex w-full -translate-x-1/2 flex-col bg-bg"
-      style={{ top: keyboard.offset, bottom: keyboard.inset }}
+      className={`app-frame fixed left-1/2 z-30 flex w-full -translate-x-1/2 flex-col bg-bg ${bannerH ? "" : "safe-pad"}`}
+      style={{ top: Math.max(bannerH, keyboard.offset), bottom: keyboard.inset }}
     >
       <header className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-2 pt-2">
         <button type="button" onClick={onBack} className="grid size-11 place-items-center text-[17px] text-muted" aria-label="Ещё">
@@ -443,8 +467,19 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
                   color={message.authorUserId === myUserId ? colors.me : colors.partner}
                   read={message.id === mineId && partnerReadMine(message.createdAt, partnerReadAt)}
                   onOpen={() => {
-                    if (!message.card || message.card.removed) return;
+                    if (!message.card || message.card.removed || message.card.locked) return;
                     openChatCard({ kind: message.card.kind, id: message.card.id, subtitle: message.card.subtitle });
+                  }}
+                  onAlbumThumbError={() => {
+                    const exp = message.card?.expiresAt ?? 0;
+                    const key = `${message.id}:${exp}:err`;
+                    if (cardRefresh.current.has(key)) return;
+                    cardRefresh.current.add(key);
+                    void refreshChatMedia({ data: [message.id] })
+                      .then((fresh) => {
+                        if (fresh.length) setItems((current) => mergeThread(current, fresh, []));
+                      })
+                      .catch(() => undefined);
                   }}
                   onHold={() => {
                     if (message.authorUserId === myUserId) setMenu(message);
@@ -574,6 +609,7 @@ function Bubble({
   read,
   onOpen,
   onHold,
+  onAlbumThumbError,
 }: {
   message: ChatDto;
   mine: boolean;
@@ -581,6 +617,7 @@ function Bubble({
   read: boolean;
   onOpen: () => void;
   onHold: () => void;
+  onAlbumThumbError: () => void;
 }) {
   const timer = useRef<number | null>(null);
   const held = useRef(false);
@@ -646,11 +683,20 @@ function Bubble({
                 }
                 onOpen();
               }}
-              disabled={message.card.removed}
+              disabled={message.card.removed || message.card.locked}
               className="flex w-full min-w-0 items-center gap-2 text-left disabled:opacity-70"
             >
-              {message.card.thumbUrl ? (
-                <img src={message.card.thumbUrl} alt="" className="size-11 shrink-0 rounded-lg object-cover" />
+              {message.card.locked ? (
+                <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-black/10">
+                  <Lock className="size-4" />
+                </span>
+              ) : message.card.thumbUrl ? (
+                <img
+                  src={message.card.thumbUrl}
+                  alt=""
+                  className="size-11 shrink-0 rounded-lg object-cover"
+                  onError={onAlbumThumbError}
+                />
               ) : (
                 <CardIcon kind={message.card.kind} />
               )}

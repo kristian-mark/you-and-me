@@ -41,6 +41,7 @@ import {
   type AlbumPhoto,
   type TrashPhoto,
 } from "@/lib/album-server";
+import { MediaLocked } from "@/components/media-locked";
 import { SheetHeader } from "@/components/sheet-header";
 import { shareToChat } from "@/lib/chat-nav";
 import { useCouple, usePlayerColors } from "@/lib/couple-store";
@@ -52,6 +53,7 @@ type Page = "home" | "all" | "album" | "space" | "trash" | "new" | "cover" | "li
 type UploadState = { done: number; total: number; fraction: number } | null;
 
 export function AlbumScreen({ onBack }: { onBack: () => void }) {
+  const locked = useCouple((s) => Boolean(s.breakup));
   const myUserId = useCouple((s) => s.myUserId);
   const myName = useCouple((s) => s.myName);
   const partnerName = useCouple((s) => s.partnerName);
@@ -82,7 +84,7 @@ export function AlbumScreen({ onBack }: { onBack: () => void }) {
   const epoch = useRef(0);
   pageRef.current = page;
 
-  useScreenPoll("album", true, LIST_POLL_MS, async () => {
+  useScreenPoll("album", !locked, LIST_POLL_MS, async () => {
     const ticket = ++epoch.current;
     const next = await getAlbumHome();
     if (ticket !== epoch.current) return;
@@ -199,6 +201,8 @@ export function AlbumScreen({ onBack }: { onBack: () => void }) {
       />
     </>
   );
+
+  if (locked) return <MediaLocked title="Альбом" onBack={onBack} />;
 
   let body: ReactNode = <p className="px-5 pt-16 text-muted">{error || "Собираем альбом…"}</p>;
 
@@ -1235,16 +1239,38 @@ function Viewer({
 }) {
   const [full, setFull] = useState("");
   const startX = useRef(0);
+  const reloadFull = useRef<() => void>(() => undefined);
   useEffect(() => {
     let cancel = false;
+    let timer = 0;
+    let fails = 0;
+    const load = () => {
+      void openAlbumPhoto({ data: { id: photo.id } })
+        .then((file) => {
+          if (cancel) return;
+          fails = 0;
+          setFull(file.url);
+          const wait = Math.max(20_000, file.expiresAt - Date.now() - 45_000);
+          timer = window.setTimeout(load, wait);
+        })
+        .catch(() => {
+          if (cancel || fails >= 2) return;
+          fails += 1;
+          timer = window.setTimeout(load, 12_000);
+        });
+    };
     setFull("");
-    void openAlbumPhoto({ data: { id: photo.id } })
-      .then((file) => {
-        if (!cancel) setFull(file.url);
-      })
-      .catch(() => undefined);
+    load();
+    reloadFull.current = () => {
+      if (fails >= 2) return;
+      fails += 1;
+      window.clearTimeout(timer);
+      load();
+    };
     return () => {
       cancel = true;
+      window.clearTimeout(timer);
+      reloadFull.current = () => undefined;
     };
   }, [photo.id]);
   useEffect(() => {
@@ -1289,6 +1315,7 @@ function Viewer({
             src={full || photo.thumbUrl}
             alt=""
             className="max-h-full max-w-full object-contain"
+            onError={() => reloadFull.current()}
           />
         ) : (
           <p className="text-muted">Открываем…</p>

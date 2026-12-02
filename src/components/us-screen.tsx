@@ -12,7 +12,7 @@ import { LeavePairConfirm } from "@/components/leave-pair-confirm";
 import { refreshPairTasks, refreshPairWishes } from "@/lib/pair-live";
 import { LIST_POLL_MS, useScreenPoll } from "@/lib/screen-poll";
 import { anniversaryCountdown, FALLBACK_MY_NAME, isoDay, togetherDay } from "@/lib/pair-identity";
-import { saveMyProfile, saveTogetherSince } from "@/lib/pair-server";
+import { saveMyProfile, savePairPlan, saveTogetherSince } from "@/lib/pair-server";
 
 export function UsScreen({ onClose }: { onClose: () => void }) {
   useScreenPoll("tasks", true, LIST_POLL_MS, refreshPairTasks);
@@ -43,7 +43,7 @@ export function UsScreen({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <section className="fixed inset-0 z-[80] overflow-y-auto bg-bg">
+    <section className="breakup-sheet fixed inset-0 z-[80] overflow-y-auto bg-bg">
       <div className="app-sheet px-5 pb-8">
       <div className="sticky top-0 z-10 -mx-5 bg-bg px-5 pt-6 pb-3">
       <p className="text-[11px] tracking-[0.16em] text-muted uppercase">
@@ -363,7 +363,7 @@ function CoupleSettings({ onBack }: { onBack: () => void }) {
         onClick={() => setPage("leave")}
         className="mt-3 flex min-h-11 w-full items-center justify-between rounded-[22px] bg-raised px-4 py-4"
       >
-        <span>Выйти из пары</span>
+        <span>Расторгнуть пару</span>
         <span className="text-muted">›</span>
       </button>
       </div>
@@ -608,6 +608,9 @@ function DatesScreen({ onBack }: { onBack: () => void }) {
           useCouple.getState().setAnniversaryDate(date);
           useCouple.getState().setGettingMarried(marry, wedding);
           void saveTogetherSince({ data: date || null }).catch(() => undefined);
+          void savePairPlan({ data: { gettingMarried: marry, weddingDate: marry ? wedding || null : null } }).catch(
+            () => undefined,
+          );
           onBack();
         }}
       />

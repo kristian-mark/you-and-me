@@ -4,6 +4,8 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import {
+  ALBUM_LINK_REFRESH_LEAD_MS,
+  albumLinkNeedsRefresh,
   badgeLabel,
   canDeleteMessage,
   cardIsRemoved,
@@ -19,6 +21,7 @@ import {
   rowStillUnread,
   unreadLowerBound,
   latestOwn,
+  mediaNeedsRefresh,
   mergeThread,
   partnerReadMine,
   prettyCardSubtitle,
@@ -60,6 +63,16 @@ test("server cards from another pair or a deleted row stay closed", () => {
   assert.equal(cardIsRemoved("wish", null, "pair-1"), true);
   assert.equal(cardIsRemoved("note", null, "pair-1"), false);
   assert.equal(cardIsRemoved("album", { pairId: "pair-9", deleted: false }, "pair-1"), true);
+});
+
+test("an album thumbnail is refreshed before its short signature ends, not on every poll", () => {
+  const now = 1_000_000;
+  const fresh = now + 3 * 60 * 1000;
+  const soon = now + ALBUM_LINK_REFRESH_LEAD_MS - 1;
+  assert.equal(albumLinkNeedsRefresh(fresh, now), false);
+  assert.equal(albumLinkNeedsRefresh(soon, now), true);
+  assert.equal(mediaNeedsRefresh(fresh, now), true);
+  assert.equal(mediaNeedsRefresh(now + 6 * 60 * 60 * 1000, now), false);
 });
 
 test("every thread query is pinned to the pair and ignores raw cursors", () => {

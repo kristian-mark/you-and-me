@@ -8,7 +8,9 @@ export const MAX_FULL_BYTES = 3_500_000;
 export const MAX_THUMB_BYTES = 400_000;
 export const TRASH_DAYS = 30;
 export const SIGNED_URL_SECONDS = 6 * 60 * 60;
-export const URL_REFRESH_MS = 30 * 60 * 1000;
+/** Album links die in a few minutes, so a link minted before a breakup request goes stale quickly. */
+export const ALBUM_SIGNED_URL_SECONDS = 3 * 60;
+export const URL_REFRESH_MS = 60 * 1000;
 
 export type StoredMime = "image/webp" | "image/jpeg";
 

@@ -12,11 +12,13 @@ import {
   removalQuery,
   purgeDeadline,
   quotaLimitBytes,
-  SIGNED_URL_SECONDS,
+  ALBUM_SIGNED_URL_SECONDS,
   trashDaysLeft,
   type StoredMime,
 } from "@/lib/album-model";
-import { requirePairId } from "@/lib/pair-access";
+import { touchPair } from "@/lib/breakup-core";
+import { BreakupLockedError } from "@/lib/breakup-model";
+import { NotPairedError } from "@/lib/not-paired";
 import {
   assertSafeId,
   eqFilter,
@@ -124,7 +126,10 @@ function inFilter(column: string, ids: string[]) {
 }
 
 async function requirePair(userId: string) {
-  return assertSafeId(await requirePairId(userId));
+  const touched = await touchPair(userId);
+  if (touched.pending) throw new BreakupLockedError();
+  if (!touched.pairId) throw new NotPairedError();
+  return assertSafeId(touched.pairId);
 }
 
 function limitBytes() {
@@ -191,8 +196,8 @@ async function dropPhotoFiles(
 }
 
 async function signThumbs(paths: string[]) {
-  const signed = await storageSign(ALBUM_BUCKET, paths, SIGNED_URL_SECONDS);
-  return { signed, expiresAt: Date.now() + SIGNED_URL_SECONDS * 1000 };
+  const signed = await storageSign(ALBUM_BUCKET, paths, ALBUM_SIGNED_URL_SECONDS);
+  return { signed, expiresAt: Date.now() + ALBUM_SIGNED_URL_SECONDS * 1000 };
 }
 
 function photoDto(
