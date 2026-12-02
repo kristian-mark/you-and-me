@@ -29,7 +29,7 @@ export const listPairCapsules = createServerFn({ method: "GET" })
 
 export const savePairCapsule = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { id?: string; title?: string; body?: string; opensAt?: string; deleted?: boolean }) => input)
+  .validator((input: { id?: string; title?: string; body?: string; opensOn?: string; opensAt?: string; deleted?: boolean }) => input)
   .handler(async ({ context, data }) => {
     try {
       await pairIdOf(context.userId);
@@ -41,7 +41,7 @@ export const savePairCapsule = createServerFn({ method: "POST" })
 
 export const seedPairCapsules = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
-  .validator((input: { capsules?: { id?: string; title?: string; body?: string; opensAt?: string }[] }) => ({
+  .validator((input: { capsules?: { id?: string; title?: string; body?: string; opensOn?: string; opensAt?: string }[] }) => ({
     capsules: input.capsules ?? [],
   }))
   .handler(async ({ context, data }) => {

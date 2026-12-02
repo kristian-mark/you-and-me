@@ -8,6 +8,7 @@ import {
   ImagePlus,
   Images,
   ListChecks,
+  Lock,
   Mic,
   Plus,
   Send,
@@ -44,6 +45,8 @@ import {
   sendChatText,
   syncChat,
 } from "@/lib/chat-server";
+import { useBreakupInset } from "@/components/breakup-banner";
+import { isBreakupLockedError } from "@/lib/breakup-model";
 import { useCouple, usePlayerColors } from "@/lib/couple-store";
 import { absorbUnpaired } from "@/lib/pair-end";
 import { pieceBg } from "@/lib/pair-color";
@@ -53,6 +56,7 @@ type KeyboardFrame = { inset: number; offset: number };
 
 function chatBanner(error: unknown, fallback: string) {
   if (absorbUnpaired(error)) return "";
+  if (isBreakupLockedError(error)) return "Альбом закрыт, пока идёт расторжение";
   if (error instanceof Error && /[а-яё]/i.test(error.message)) return error.message;
   return fallback;
 }
@@ -86,6 +90,7 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
   const setUnread = useCouple((s) => s.setChatUnread);
   const colors = usePlayerColors();
   const keyboard = useKeyboardFrame();
+  const bannerH = useBreakupInset();
   const [items, setItems] = useState<ChatDto[]>([]);
   const [hasOlder, setHasOlder] = useState(false);
   const [partnerReadAt, setPartnerReadAt] = useState<string | null>(null);
@@ -398,8 +403,8 @@ export function ChatScreen({ onBack }: { onBack: () => void }) {
 
   return (
     <section
-      className="app-frame safe-pad fixed left-1/2 z-30 flex w-full -translate-x-1/2 flex-col bg-bg"
-      style={{ top: keyboard.offset, bottom: keyboard.inset }}
+      className={`app-frame fixed left-1/2 z-30 flex w-full -translate-x-1/2 flex-col bg-bg ${bannerH ? "" : "safe-pad"}`}
+      style={{ top: Math.max(bannerH, keyboard.offset), bottom: keyboard.inset }}
     >
       <header className="grid min-h-14 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-1 px-2 pt-2">
         <button type="button" onClick={onBack} className="grid size-11 place-items-center text-[17px] text-muted" aria-label="Ещё">
@@ -646,10 +651,14 @@ function Bubble({
                 }
                 onOpen();
               }}
-              disabled={message.card.removed}
+              disabled={message.card.removed || message.card.locked}
               className="flex w-full min-w-0 items-center gap-2 text-left disabled:opacity-70"
             >
-              {message.card.thumbUrl ? (
+              {message.card.locked ? (
+                <span className="grid size-11 shrink-0 place-items-center rounded-lg bg-black/10">
+                  <Lock className="size-4" />
+                </span>
+              ) : message.card.thumbUrl ? (
                 <img src={message.card.thumbUrl} alt="" className="size-11 shrink-0 rounded-lg object-cover" />
               ) : (
                 <CardIcon kind={message.card.kind} />

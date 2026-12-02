@@ -43,7 +43,7 @@ export function UsScreen({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <section className="fixed inset-0 z-[80] overflow-y-auto bg-bg">
+    <section className="breakup-sheet fixed inset-0 z-[80] overflow-y-auto bg-bg">
       <div className="app-sheet px-5 pb-8">
       <div className="sticky top-0 z-10 -mx-5 bg-bg px-5 pt-6 pb-3">
       <p className="text-[11px] tracking-[0.16em] text-muted uppercase">

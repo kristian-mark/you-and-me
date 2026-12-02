@@ -1,6 +1,6 @@
 /** Capsules live on the server. The recipient's body is removed before it leaves. */
 
-import { presentCapsule, validCapsuleDraft, type CapsuleDto } from "@/lib/capsule-model";
+import { canChangeCapsule, openInstant, presentCapsule, validCapsuleDraft, type CapsuleDto } from "@/lib/capsule-model";
 import { requirePairId } from "@/lib/pair-access";
 import { assertSafeId, eqFilter, sbInsert, sbPatch, sbSelect } from "@/lib/supabase-app";
 
@@ -11,6 +11,7 @@ type Row = {
   title: string;
   body: string;
   opens_on: string;
+  opens_at: string | null;
   created_at: string;
   updated_at: string;
   deleted: boolean;
@@ -28,6 +29,7 @@ function present(row: Row, userId: string, now: number): CapsuleDto {
       title: row.title,
       body: row.body,
       opensOn: dayOf(row.opens_on),
+      opensAtMs: openInstant(row.opens_at, dayOf(row.opens_on)),
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       deleted: row.deleted,
@@ -53,13 +55,16 @@ export async function listCapsules(userId: string, pairId: string) {
 
 export async function saveCapsule(
   userId: string,
-  input: { id?: string; title?: string; body?: string; opensAt?: string; deleted?: boolean },
+  input: { id?: string; title?: string; body?: string; opensOn?: string; opensAt?: string; deleted?: boolean },
 ) {
   const pairId = assertSafeId(await requirePairId(userId));
   const now = Date.now();
   const id = input.id ? assertSafeId(input.id) : crypto.randomUUID();
   const existing = await byId(id);
   if (existing && existing.pair_id !== pairId) throw new Error("Чужая капсула");
+  if (existing && !canChangeCapsule(userId, existing.author_user_id)) {
+    throw new Error("Эту капсулу может менять только автор");
+  }
   if (existing) {
     if (input.deleted && !existing.deleted) {
       const updatedAt = new Date().toISOString();
@@ -82,7 +87,8 @@ export async function saveCapsule(
       author_user_id: userId,
       title: draft.title,
       body: draft.body,
-      opens_on: draft.opensAt,
+      opens_on: draft.opensOn,
+      opens_at: draft.opensAt,
       created_at: createdAt,
       updated_at: createdAt,
       deleted: false,
@@ -100,7 +106,7 @@ export async function saveCapsule(
 
 export async function seedCapsules(
   userId: string,
-  drafts: { id?: string; title?: string; body?: string; opensAt?: string }[],
+  drafts: { id?: string; title?: string; body?: string; opensOn?: string; opensAt?: string }[],
 ) {
   const pairId = assertSafeId(await requirePairId(userId));
   for (const draft of drafts.slice(0, 40)) {

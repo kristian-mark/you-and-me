@@ -1,4 +1,4 @@
-import type { CapsuleDto } from "@/lib/capsule-model";
+import { localMidnightIso, type CapsuleDto } from "@/lib/capsule-model";
 import { listPairCapsules, savePairCapsule, seedPairCapsules } from "@/lib/capsule-server";
 import { useCouple, type Capsule } from "@/lib/couple-store";
 import { absorbUnpaired } from "@/lib/pair-end";
@@ -38,7 +38,8 @@ export async function refreshPairCapsules() {
             id: capsule.id,
             title: capsule.title,
             body: capsule.body,
-            opensAt: capsule.opensAt,
+            opensOn: capsule.opensAt.slice(0, 10),
+            opensAt: localMidnightIso(capsule.opensAt.slice(0, 10)) || capsule.opensAt,
           })),
         },
       });
@@ -62,7 +63,13 @@ export async function refreshPairCapsules() {
       const onServer = remote.find((row) => row.id === capsule.id);
       if (onServer) continue;
       const saved = await savePairCapsule({
-        data: { id: capsule.id, title: capsule.title, body: capsule.body, opensAt: capsule.opensAt },
+        data: {
+          id: capsule.id,
+          title: capsule.title,
+          body: capsule.body,
+          opensOn: capsule.opensAt.slice(0, 10),
+          opensAt: localMidnightIso(capsule.opensAt.slice(0, 10)) || capsule.opensAt,
+        },
       });
       if (saved) {
         const local = toLocal(saved, myId);

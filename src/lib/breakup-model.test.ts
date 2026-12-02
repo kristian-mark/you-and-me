@@ -7,9 +7,13 @@ import {
   ARCHIVE_MS,
   BREAKUP_ATTEMPTS,
   BREAKUP_WINDOW_MS,
+  COOLDOWN_PREFIX,
   attemptLabel,
+  breakupErrorText,
   countdownLabel,
   cooldownUntil,
+  formatCooldown,
+  retireBreakupRows,
   failedAttempts,
   purgeDeadline,
   requestPlan,
@@ -91,11 +95,43 @@ test("labels and the recovery window", () => {
   assert.equal(countdownLabel(new Date(now + 5 * HOUR + 30 * 60 * 1000).toISOString(), now), "5 ч 30 мин");
   assert.equal(countdownLabel(new Date(now + 20 * 1000).toISOString(), now), "меньше минуты");
   assert.equal(countdownLabel(new Date(now - 1000).toISOString(), now), "срок вышел");
+  assert.equal(
+    countdownLabel(new Date(now + BREAKUP_WINDOW_MS + 3 * 60 * 1000).toISOString(), now),
+    "24 ч",
+  );
   assert.equal(Date.parse(purgeDeadline(now)) - now, ARCHIVE_MS);
   assert.equal(restoreBlock(false, true)?.includes("новой паре"), true);
   assert.equal(restoreBlock(false, false), null);
   assert.ok(cooldownUntil([], "user-a") === null);
   assert.equal(BREAKUP_WINDOW_MS, 24 * HOUR);
+});
+
+test("a restored attempt history does not keep the requester stuck", () => {
+  const archived = retireBreakupRows(
+    [
+      row({ id: "r1", status: "expired", attempt: 1, resolvedAt: "2026-12-01T00:00:00.000Z" }),
+      row({ id: "r2", status: "refused", attempt: 2, resolvedAt: "2026-12-02T00:00:00.000Z" }),
+      row({ id: "r3", status: "expired", attempt: 3, resolvedAt: "2026-12-03T00:00:00.000Z" }),
+    ],
+    "2026-12-04T00:00:00.000Z",
+  );
+  assert.equal(archived.every((item) => item.status === "archived"), true);
+  assert.equal(failedAttempts(archived, "user-a").length, 0);
+  assert.equal(requestPlan(archived, "user-a", Date.parse("2026-12-04T00:00:00.000Z")).ok, true);
+});
+
+test("cooldown text keeps the clock time instead of a UTC date", () => {
+  const iso = "2026-12-03T03:30:00.000Z";
+  const formatted = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso));
+  assert.equal(formatCooldown(iso), `Следующую попытку можно начать ${formatted}.`);
+  assert.equal(breakupErrorText(`${COOLDOWN_PREFIX}${iso}`), formatCooldown(iso));
+  assert.equal(breakupErrorText("Запрос на расторжение уже отправлен"), "Запрос на расторжение уже отправлен");
 });
 
 test("breakup migrations lock the new tables and stay additive", () => {
@@ -105,6 +141,7 @@ test("breakup migrations lock the new tables and stay additive", () => {
     ["migrations/0012_shared.sql", "supabase/migrations/20261202120100_shared.sql", "app_shared_rows"],
     ["migrations/0013_breakup.sql", "supabase/migrations/20261202120200_breakup.sql", "app_breakup_requests"],
     ["migrations/0014_archives.sql", "supabase/migrations/20261202120300_archives.sql", "app_pair_archives"],
+    ["migrations/0015_capsule_instant.sql", "supabase/migrations/20261202120400_capsule_instant.sql", "opens_at"],
   ] as const;
   for (const [left, right, table] of files) {
     const a = readFileSync(join(root, left), "utf8");
@@ -114,10 +151,15 @@ test("breakup migrations lock the new tables and stay additive", () => {
       .filter((line) => !line.trim().startsWith("--"))
       .join("\n");
     assert.equal(a, b);
-    assert.match(a, new RegExp(`create table if not exists public.${table}`));
-    assert.match(a, /enable row level security/);
-    assert.match(a, /force row level security/);
-    assert.match(a, /revoke all privileges/);
+    if (table.startsWith("app_")) {
+      assert.match(a, new RegExp(`create table if not exists public.${table}`));
+      assert.match(a, /enable row level security/);
+      assert.match(a, /force row level security/);
+      assert.match(a, /revoke all privileges/);
+    } else {
+      assert.match(a, new RegExp(table));
+      assert.match(a, /'archived'/);
+    }
     assert.doesNotMatch(code, /drop table/i);
     assert.doesNotMatch(code, /create policy/i);
   }

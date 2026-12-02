@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SheetHeader } from "@/components/sheet-header";
+import { breakupErrorText } from "@/lib/breakup-model";
 import { requestPairBreakup } from "@/lib/breakup-server";
 import { refreshScreen } from "@/lib/screen-poll";
 
@@ -34,7 +35,7 @@ export function LeavePairConfirm({ onCancel }: { onCancel: () => void }) {
             .then(() => onCancel())
             .catch((err: unknown) => {
               setBusy(false);
-              setError(err instanceof Error ? err.message : "Не вышло отправить запрос");
+              setError(breakupErrorText(err instanceof Error ? err.message : "Не вышло отправить запрос"));
             });
         }}
         className="mt-auto min-h-11 w-full rounded-full bg-[#d45a1f] px-4 py-4 text-[17px] font-semibold break-words text-white disabled:opacity-60"

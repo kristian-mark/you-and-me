@@ -58,7 +58,7 @@ import { packWish, savePairWish } from "@/lib/pair-wishes";
 import { refreshCoupleQuiz } from "@/lib/quiz-live";
 import { activityResultIsStale, activityStamp } from "@/lib/activity-gate";
 import { ACTIVITY_POLL_MS, noticeDraft, selectActivity, visibleSection, withoutSection } from "@/lib/activity-model";
-import { isBreakupLockedError } from "@/lib/breakup-model";
+import { breakupErrorText, dissolveNotice, isBreakupLockedError } from "@/lib/breakup-model";
 import { refreshPairCapsules } from "@/lib/capsule-live";
 import { getPairActivity, markActivitySection } from "@/lib/activity-server";
 import { CHAT_BADGE_POLL_MS } from "@/lib/chat-model";
@@ -99,6 +99,7 @@ function PairGate() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [needsLogin, setNeedsLogin] = useState(false);
+  const [checkingArchive, setCheckingArchive] = useState(false);
   const serverUnpaired = useRef(false);
   const pairEpoch = useRef(0);
   const pushedAnniversary = useRef("");
@@ -117,7 +118,10 @@ function PairGate() {
       setProfile((current) =>
         current?.partner || current?.pairId ? withoutPartner(current) : current,
       );
-      if (reason === "partner") setNotice(PARTNER_LEFT_MESSAGE);
+      if (reason === "partner") {
+        setNotice("");
+        setCheckingArchive(true);
+      }
       void refreshScreen("pair");
     });
   }, []);
@@ -193,6 +197,7 @@ function PairGate() {
         });
         serverUnpaired.current = !next.partner;
         if (next.partner) {
+          setCheckingArchive(false);
           setNotice("");
           useCouple.setState({ breakup: next.breakup, archive: next.archive });
           if (next.gettingMarried || next.weddingDate) {
@@ -216,9 +221,12 @@ function PairGate() {
         } else if (stalePair) {
           endLocalPair("partner");
           useCouple.setState({ archive: next.archive });
-          setNotice(next.archive ? "" : PARTNER_LEFT_MESSAGE);
+          setCheckingArchive(false);
+          setNotice(next.archive ? dissolveNotice(next.archive.reason) : PARTNER_LEFT_MESSAGE);
         } else {
           useCouple.setState({ breakup: null, archive: next.archive });
+          setCheckingArchive(false);
+          if (next.archive) setNotice(dissolveNotice(next.archive.reason));
         }
         if (!next.partner && next.notice && !useCouple.getState().seenNoticeIds.includes(next.notice.id)) {
           const draft = noticeDraft({
@@ -237,6 +245,7 @@ function PairGate() {
           if (authEnabled) void signOut("/login").catch(() => undefined);
           return;
         }
+        setCheckingArchive(false);
         setError(raw);
         throw err;
       }
@@ -267,6 +276,14 @@ function PairGate() {
             </button>
           ) : null}
         </div>
+      </main>
+    );
+  }
+
+  if (!profile.partner && checkingArchive) {
+    return (
+      <main className="grid min-h-dvh place-items-center px-6 text-center text-muted">
+        <p className="max-w-sm text-[16px] leading-6 break-words">Смотрим, что случилось с парой…</p>
       </main>
     );
   }
@@ -419,7 +436,7 @@ function RecoveryCard({
       </p>
       {archive.mine && !archive.partner ? (
         <p className="mt-2 text-[14px] leading-5 break-words text-muted">
-          Ты уже нажал. Пара вернётся, когда то же самое сделает партнёр.
+          С твоей стороны уже готово. Пара вернётся, когда то же самое сделает партнёр.
         </p>
       ) : null}
       {archive.partner && !archive.mine ? (

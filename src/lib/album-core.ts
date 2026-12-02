@@ -12,7 +12,7 @@ import {
   removalQuery,
   purgeDeadline,
   quotaLimitBytes,
-  SIGNED_URL_SECONDS,
+  ALBUM_SIGNED_URL_SECONDS,
   trashDaysLeft,
   type StoredMime,
 } from "@/lib/album-model";
@@ -196,8 +196,8 @@ async function dropPhotoFiles(
 }
 
 async function signThumbs(paths: string[]) {
-  const signed = await storageSign(ALBUM_BUCKET, paths, SIGNED_URL_SECONDS);
-  return { signed, expiresAt: Date.now() + SIGNED_URL_SECONDS * 1000 };
+  const signed = await storageSign(ALBUM_BUCKET, paths, ALBUM_SIGNED_URL_SECONDS);
+  return { signed, expiresAt: Date.now() + ALBUM_SIGNED_URL_SECONDS * 1000 };
 }
 
 function photoDto(

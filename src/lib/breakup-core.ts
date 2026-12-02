@@ -1,6 +1,5 @@
 /** Server side of the breakup state machine. Any call settles an overdue request. */
 
-import { formatRuDay } from "@/lib/dates";
 import { membershipOf } from "@/lib/pair-access";
 import { assertSafeId, eqFilter, sbInsert, sbSelect, sbUpsert } from "@/lib/supabase-app";
 import {
@@ -11,6 +10,7 @@ import {
   purgeDueArchives,
 } from "@/lib/archive-core";
 import {
+  COOLDOWN_PREFIX,
   SYSTEM_ACTOR,
   pendingRequest,
   requestPlan,
@@ -122,8 +122,8 @@ export async function requestBreakup(userId: string) {
   const rows = await loadRequests(state.pairId);
   const plan = requestPlan(rows, userId, Date.now());
   if (!plan.ok) {
-    const until = "until" in plan && plan.until ? formatRuDay(plan.until.slice(0, 10), "long") : "";
-    throw new Error(until ? `${plan.message} — ${until}` : plan.message);
+    const until = "until" in plan ? plan.until : "";
+    throw new Error(until ? `${COOLDOWN_PREFIX}${until}` : plan.message);
   }
   const now = new Date().toISOString();
   const row: BreakupRow = {

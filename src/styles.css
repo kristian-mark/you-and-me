@@ -163,6 +163,11 @@ html[data-breakup="pending"] .fixed.inset-0 {
   top: var(--breakup-banner-h, 0px);
 }
 
+/* Cover a sliver of scrolling content between the banner and a sticky sheet header. */
+html[data-breakup="pending"] .breakup-sheet .sticky {
+  box-shadow: 0 -24px 0 0 var(--color-bg);
+}
+
 /* px-5 on the same element was losing to the rule above, so side padding became 0. */
 .safe-pad.px-5 {
   padding-left: max(1.25rem, env(safe-area-inset-left, 0px));

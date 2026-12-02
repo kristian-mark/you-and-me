@@ -1,5 +1,6 @@
 import {
   ALBUM_BUCKET,
+  ALBUM_SIGNED_URL_SECONDS,
   MAX_FULL_BYTES,
   MAX_THUMB_BYTES,
   SIGNED_URL_SECONDS,
@@ -194,9 +195,23 @@ async function sourceOf(pairId: string, kind: ChatCardKind, id: string): Promise
   return { pairId, deleted: Boolean(row.deleted_at) };
 }
 
+async function albumMediaLocked(pairId: string) {
+  try {
+    const rows = await sbSelect<{ id: string }>(
+      "app_breakup_requests",
+      `${eqFilter("pair_id", pairId)}&status=eq.pending&select=id&limit=1`,
+    );
+    return rows.length > 0;
+  } catch (error) {
+    if (error instanceof Error && /supabase 404/.test(error.message)) return false;
+    throw error;
+  }
+}
+
 async function present(pairId: string, rows: MessageRow[]): Promise<ChatDto[]> {
   const mine = rows.filter((row) => row.pair_id === pairId);
   const { alive, thumbs } = await cardState(pairId, mine);
+  const albumLocked = await albumMediaLocked(pairId);
   const chatPaths: string[] = [];
   for (const row of mine) {
     if (row.deleted_at) continue;
@@ -209,10 +224,12 @@ async function present(pairId: string, rows: MessageRow[]): Promise<ChatDto[]> {
   }
   const [signedChat, signedAlbum] = await Promise.all([
     storageSign(CHAT_BUCKET, chatPaths, SIGNED_URL_SECONDS),
-    storageSign(ALBUM_BUCKET, [...thumbs.values()], SIGNED_URL_SECONDS),
+    albumLocked
+      ? Promise.resolve(new Map<string, string>())
+      : storageSign(ALBUM_BUCKET, [...thumbs.values()], ALBUM_SIGNED_URL_SECONDS),
   ]);
   const expiresAt = Date.now() + SIGNED_URL_SECONDS * 1000;
-  return mine.map((row) => toDto(pairId, row, alive, thumbs, signedChat, signedAlbum, expiresAt));
+  return mine.map((row) => toDto(pairId, row, alive, thumbs, signedChat, signedAlbum, expiresAt, albumLocked));
 }
 
 function toDto(
@@ -223,6 +240,7 @@ function toDto(
   signedChat: Map<string, string>,
   signedAlbum: Map<string, string>,
   expiresAt: number,
+  albumLocked = false,
 ): ChatDto {
   const kind: ChatKind = parseChatKind(row.kind) ?? "text";
   const deletedAt = iso(row.deleted_at);
@@ -247,13 +265,15 @@ function toDto(
       pairId,
     );
     const thumbPath = cardKind === "photo" ? thumbs.get(row.card_id) : undefined;
+    const locked = albumLocked && (cardKind === "photo" || cardKind === "album");
     base.card = {
       kind: cardKind,
       id: row.card_id,
       title: row.card_title || "Без названия",
-      subtitle: row.card_subtitle ?? "",
+      subtitle: locked ? "Закрыто, пока идёт расторжение" : (row.card_subtitle ?? ""),
       removed,
-      thumbUrl: thumbPath ? (signedAlbum.get(thumbPath) ?? "") : "",
+      locked,
+      thumbUrl: locked || !thumbPath ? "" : (signedAlbum.get(thumbPath) ?? ""),
     };
     return base;
   }

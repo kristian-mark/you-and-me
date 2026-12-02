@@ -18,7 +18,7 @@ export const NOTICE_KINDS = [
 ] as const;
 export type NoticeKind = (typeof NOTICE_KINDS)[number];
 
-export type BreakupStatus = "pending" | "confirmed" | "refused" | "expired" | "cancelled";
+export type BreakupStatus = "pending" | "confirmed" | "refused" | "expired" | "cancelled" | "archived";
 
 export type BreakupRow = {
   id: string;
@@ -141,8 +141,9 @@ export function attemptLabel(attempt: number) {
 }
 
 export function countdownLabel(deadlineAt: string, now: number) {
-  const ms = Date.parse(deadlineAt) - now;
-  if (!Number.isFinite(ms) || ms <= 0) return "срок вышел";
+  const raw = Date.parse(deadlineAt) - now;
+  if (!Number.isFinite(raw) || raw <= 0) return "срок вышел";
+  const ms = Math.min(raw, BREAKUP_WINDOW_MS);
   const totalMin = Math.ceil(ms / 60000);
   if (totalMin <= 1) return "меньше минуты";
   const hours = Math.floor(totalMin / 60);
@@ -150,6 +151,40 @@ export function countdownLabel(deadlineAt: string, now: number) {
   if (hours <= 0) return `${mins} мин`;
   if (mins === 0) return `${hours} ч`;
   return `${hours} ч ${mins} мин`;
+}
+
+export const COOLDOWN_PREFIX = "COOLDOWN ";
+
+export function dissolveNotice(reason: "consent" | "auto") {
+  if (reason === "auto") return "Пара расторгнута сама: три попытки не сработали.";
+  return "Пара расторгнута по согласию.";
+}
+
+export function formatCooldown(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "Следующую попытку можно начать через сутки после предыдущей.";
+  const formatted = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+  return `Следующую попытку можно начать ${formatted}.`;
+}
+
+export function breakupErrorText(message: string) {
+  if (!message.startsWith(COOLDOWN_PREFIX)) return message;
+  return formatCooldown(message.slice(COOLDOWN_PREFIX.length).trim());
+}
+
+/** Restored history must not count. Every old attempt becomes archived. */
+export function retireBreakupRows<T extends { status?: string; resolved_at?: unknown }>(rows: T[], nowIso: string): T[] {
+  return rows.map((row) => ({
+    ...row,
+    status: "archived",
+    resolved_at: typeof row.resolved_at === "string" && row.resolved_at ? row.resolved_at : nowIso,
+  }));
 }
 
 export function purgeDeadline(dissolvedAt: number) {

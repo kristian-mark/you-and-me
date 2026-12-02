@@ -1,8 +1,31 @@
-import { useEffect, useState } from "react";
-import { attemptLabel, countdownLabel } from "@/lib/breakup-model";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { attemptLabel, breakupErrorText, countdownLabel } from "@/lib/breakup-model";
 import { cancelPairBreakup, confirmPairBreakup, refusePairBreakup } from "@/lib/breakup-server";
 import { useCouple } from "@/lib/couple-store";
 import { refreshScreen } from "@/lib/screen-poll";
+
+function readBannerHeight() {
+  return document.getElementById("breakup-banner")?.offsetHeight ?? 0;
+}
+
+export function useBreakupInset() {
+  const breakup = useCouple((s) => s.breakup);
+  const [height, setHeight] = useState(0);
+  useLayoutEffect(() => {
+    if (!breakup) {
+      setHeight(0);
+      return;
+    }
+    const apply = () => setHeight(readBannerHeight());
+    apply();
+    const node = document.getElementById("breakup-banner");
+    if (!node) return;
+    const observer = new ResizeObserver(apply);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [breakup]);
+  return height;
+}
 
 export function BreakupBanner() {
   const breakup = useCouple((s) => s.breakup);
@@ -10,25 +33,34 @@ export function BreakupBanner() {
   const [busy, setBusy] = useState<"" | "confirm" | "refuse" | "cancel">("");
   const [error, setError] = useState("");
   const [sure, setSure] = useState(false);
+  const lastChance = Boolean(breakup && !breakup.mine && breakup.attempt >= 3);
 
-  useEffect(() => {
-    if (!breakup) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
-    return () => window.clearInterval(timer);
-  }, [breakup]);
-
-  useEffect(() => {
+  useLayoutEffect(() => {
     const root = document.documentElement;
     if (!breakup) {
       root.removeAttribute("data-breakup");
       root.style.removeProperty("--breakup-banner-h");
       return;
     }
+    const apply = () => {
+      const height = readBannerHeight();
+      root.setAttribute("data-breakup", "pending");
+      if (height) root.style.setProperty("--breakup-banner-h", `${height}px`);
+    };
+    apply();
     const node = document.getElementById("breakup-banner");
-    const height = node?.offsetHeight ?? 0;
-    root.setAttribute("data-breakup", "pending");
-    if (height) root.style.setProperty("--breakup-banner-h", `${height}px`);
-  });
+    if (!node) return;
+    const observer = new ResizeObserver(apply);
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [breakup, sure, error, lastChance]);
+
+  useEffect(() => {
+    if (!breakup) return;
+    setNow(Date.now());
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [breakup?.deadlineAt]);
 
   if (!breakup) return null;
 
@@ -40,7 +72,7 @@ export function BreakupBanner() {
     void call()
       .then(() => refreshScreen("pair"))
       .catch((err: unknown) => {
-        setError(err instanceof Error ? err.message : "Не вышло");
+        setError(breakupErrorText(err instanceof Error ? err.message : "Не вышло"));
       })
       .finally(() => {
         setBusy("");
@@ -60,6 +92,11 @@ export function BreakupBanner() {
             ? "Ты просишь расторгнуть пару. Партнёр может подтвердить или отказаться."
             : "Партнёр просит расторгнуть пару. Можно подтвердить или отказаться."}
         </p>
+        {lastChance ? (
+          <p className="mt-2 text-[14px] leading-5 break-words text-[#ffd0b8]">
+            Это последняя попытка. Если отказаться или ничего не делать до срока, пара расторгнется сама.
+          </p>
+        ) : null}
         <p className="mt-1 text-[13px] break-words text-[#e7c2b0]">
           До решения: {countdownLabel(breakup.deadlineAt, now)}
         </p>
@@ -74,7 +111,17 @@ export function BreakupBanner() {
             {busy === "cancel" ? "Отменяем…" : "Отменить расторжение"}
           </button>
         ) : sure ? (
-          <div className="mt-3 flex min-w-0 flex-wrap gap-2">
+          <div className="mt-3">
+            {lastChance ? (
+              <p className="mb-2 text-[14px] leading-5 break-words text-[#ffd0b8]">
+                Подтверждение расторгнет пару сразу. Отказ тоже: это третья попытка, и пара распадётся сама.
+              </p>
+            ) : (
+              <p className="mb-2 text-[14px] leading-5 break-words text-[#ffd0b8]">
+                Подтверждение расторгнет пару сразу. Отказ оставит её и засчитает попытку.
+              </p>
+            )}
+          <div className="flex min-w-0 flex-wrap gap-2">
             <button
               type="button"
               disabled={Boolean(busy)}
@@ -91,6 +138,7 @@ export function BreakupBanner() {
             >
               Назад
             </button>
+          </div>
           </div>
         ) : (
           <div className="mt-3 flex min-w-0 flex-wrap gap-2">

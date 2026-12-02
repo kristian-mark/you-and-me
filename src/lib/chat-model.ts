@@ -43,6 +43,8 @@ export type ChatCard = {
   subtitle: string;
   removed: boolean;
   thumbUrl: string;
+  /** Album art stays unsigned while a breakup request is pending. */
+  locked?: boolean;
 };
 
 export type ChatMedia = {

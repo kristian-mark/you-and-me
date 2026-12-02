@@ -13,6 +13,7 @@ import {
   archiveStillOpen,
   purgeDeadline,
   restoreBlock,
+  retireBreakupRows,
   type NoticeKind,
 } from "@/lib/breakup-model";
 import { membershipOf, type PairRow } from "@/lib/pair-access";
@@ -304,7 +305,14 @@ export async function pressRestore(userId: string) {
   if (again.blocked) throw new Error(again.blocked);
   if (!fresh.restored_at) {
     const snapshot = await unpackSnapshot(fresh.snapshot);
-    await restoreRows(snapshot);
+    const reopened = {
+      ...snapshot,
+      tables: {
+        ...snapshot.tables,
+        app_breakup_requests: retireBreakupRows(snapshot.tables.app_breakup_requests ?? [], new Date().toISOString()),
+      },
+    };
+    await restoreRows(reopened);
     const linkedA = await linkUser(fresh.a_user_id, fresh.pair_id);
     const linkedB = await linkUser(fresh.b_user_id, fresh.pair_id);
     if (!linkedA || !linkedB) {
@@ -312,7 +320,10 @@ export async function pressRestore(userId: string) {
         "Восстановить не получится: кто-то из вас уже в новой паре. Прежние данные хранятся до срока и потом удалятся.",
       );
     }
-    await sbPatch("app_pair_archives", eqFilter("id", fresh.id), { restored_at: new Date().toISOString() });
+    await sbPatch("app_pair_archives", eqFilter("id", fresh.id), {
+      restored_at: new Date().toISOString(),
+      snapshot: "",
+    });
     await notifyPair(fresh.pair_id, userId, "restore_done", "Пара снова вместе");
   }
   return { restored: true, archive: null as ArchiveView | null };
