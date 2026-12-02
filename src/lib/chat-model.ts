@@ -13,6 +13,8 @@ export const MAX_VOICE_MS = 60_000;
 export const MIN_VOICE_MS = 400;
 export const MAX_VOICE_BYTES = 1_200_000;
 export const URL_REFRESH_LEAD_MS = 30 * 60 * 1000;
+/** Ask for a new album link shortly before the 3-minute signature ends, not on every poll. */
+export const ALBUM_LINK_REFRESH_LEAD_MS = 45_000;
 
 export const CARD_KINDS = [
   "wish",
@@ -43,6 +45,8 @@ export type ChatCard = {
   subtitle: string;
   removed: boolean;
   thumbUrl: string;
+  /** When the album thumbnail URL stops working. Absent for cards with no signed image. */
+  expiresAt?: number;
   /** Album art stays unsigned while a breakup request is pending. */
   locked?: boolean;
 };
@@ -461,6 +465,10 @@ export function chatPathBelongs(path: string, pairId: string) {
 
 export function mediaNeedsRefresh(expiresAt: number, now = Date.now()) {
   return expiresAt - now < URL_REFRESH_LEAD_MS;
+}
+
+export function albumLinkNeedsRefresh(expiresAt: number, now = Date.now()) {
+  return expiresAt - now < ALBUM_LINK_REFRESH_LEAD_MS;
 }
 
 function ascii(bytes: Uint8Array, start: number, length: number) {

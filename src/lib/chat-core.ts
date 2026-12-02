@@ -228,8 +228,11 @@ async function present(pairId: string, rows: MessageRow[]): Promise<ChatDto[]> {
       ? Promise.resolve(new Map<string, string>())
       : storageSign(ALBUM_BUCKET, [...thumbs.values()], ALBUM_SIGNED_URL_SECONDS),
   ]);
-  const expiresAt = Date.now() + SIGNED_URL_SECONDS * 1000;
-  return mine.map((row) => toDto(pairId, row, alive, thumbs, signedChat, signedAlbum, expiresAt, albumLocked));
+  const chatExpiresAt = Date.now() + SIGNED_URL_SECONDS * 1000;
+  const albumExpiresAt = Date.now() + ALBUM_SIGNED_URL_SECONDS * 1000;
+  return mine.map((row) =>
+    toDto(pairId, row, alive, thumbs, signedChat, signedAlbum, chatExpiresAt, albumExpiresAt, albumLocked),
+  );
 }
 
 function toDto(
@@ -239,7 +242,8 @@ function toDto(
   thumbs: Map<string, string>,
   signedChat: Map<string, string>,
   signedAlbum: Map<string, string>,
-  expiresAt: number,
+  chatExpiresAt: number,
+  albumExpiresAt: number,
   albumLocked = false,
 ): ChatDto {
   const kind: ChatKind = parseChatKind(row.kind) ?? "text";
@@ -266,6 +270,7 @@ function toDto(
     );
     const thumbPath = cardKind === "photo" ? thumbs.get(row.card_id) : undefined;
     const locked = albumLocked && (cardKind === "photo" || cardKind === "album");
+    const thumbUrl = locked || !thumbPath ? "" : (signedAlbum.get(thumbPath) ?? "");
     base.card = {
       kind: cardKind,
       id: row.card_id,
@@ -273,7 +278,8 @@ function toDto(
       subtitle: locked ? "Закрыто, пока идёт расторжение" : (row.card_subtitle ?? ""),
       removed,
       locked,
-      thumbUrl: locked || !thumbPath ? "" : (signedAlbum.get(thumbPath) ?? ""),
+      thumbUrl,
+      expiresAt: thumbUrl ? albumExpiresAt : undefined,
     };
     return base;
   }
@@ -288,7 +294,7 @@ function toDto(
         width: Number(row.width) || 0,
         height: Number(row.height) || 0,
         durationMs: Number(row.duration_ms) || 0,
-        expiresAt,
+        expiresAt: chatExpiresAt,
       };
     }
   }
@@ -367,6 +373,9 @@ export async function sendCard(
   input: { kind: ChatCardKind; id: string; title: string; subtitle: string },
 ) {
   const access = await gate(userId);
+  if ((input.kind === "photo" || input.kind === "album") && (await albumMediaLocked(access.pairId))) {
+    throw new Error("Альбом закрыт, пока идёт расторжение");
+  }
   const source = await sourceOf(access.pairId, input.kind, input.id);
   const gateResult = shareGate(input.kind, source, access.pairId);
   if (gateResult === "foreign") throw new Error("Чужая запись");

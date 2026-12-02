@@ -1239,16 +1239,38 @@ function Viewer({
 }) {
   const [full, setFull] = useState("");
   const startX = useRef(0);
+  const reloadFull = useRef<() => void>(() => undefined);
   useEffect(() => {
     let cancel = false;
+    let timer = 0;
+    let fails = 0;
+    const load = () => {
+      void openAlbumPhoto({ data: { id: photo.id } })
+        .then((file) => {
+          if (cancel) return;
+          fails = 0;
+          setFull(file.url);
+          const wait = Math.max(20_000, file.expiresAt - Date.now() - 45_000);
+          timer = window.setTimeout(load, wait);
+        })
+        .catch(() => {
+          if (cancel || fails >= 2) return;
+          fails += 1;
+          timer = window.setTimeout(load, 12_000);
+        });
+    };
     setFull("");
-    void openAlbumPhoto({ data: { id: photo.id } })
-      .then((file) => {
-        if (!cancel) setFull(file.url);
-      })
-      .catch(() => undefined);
+    load();
+    reloadFull.current = () => {
+      if (fails >= 2) return;
+      fails += 1;
+      window.clearTimeout(timer);
+      load();
+    };
     return () => {
       cancel = true;
+      window.clearTimeout(timer);
+      reloadFull.current = () => undefined;
     };
   }, [photo.id]);
   useEffect(() => {
@@ -1293,6 +1315,7 @@ function Viewer({
             src={full || photo.thumbUrl}
             alt=""
             className="max-h-full max-w-full object-contain"
+            onError={() => reloadFull.current()}
           />
         ) : (
           <p className="text-muted">Открываем…</p>
