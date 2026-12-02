@@ -10,6 +10,7 @@ import {
 import { pickQuestion } from "@/lib/daily-questions";
 import { pairDayKey } from "@/lib/daily-sync";
 import { RU_MONTHS } from "@/lib/dates";
+import type { BreakupView } from "@/lib/breakup-model";
 import { pairColors, type PieceColor } from "@/lib/pair-color";
 import type { ChatTarget } from "@/lib/chat-model";
 import {
@@ -50,6 +51,7 @@ export type EventItem = {
   id: string;
   title: string;
   date: string;
+  updatedAt?: string;
 };
 
 export type WishPriority = "want" | "really";
@@ -85,6 +87,7 @@ export type NoteFolder = {
   id: string;
   title: string;
   color: string;
+  updatedAt?: string;
 };
 
 export type Note = {
@@ -95,6 +98,7 @@ export type Note = {
   tags: string[];
   createdAt: string;
   author: "me" | "partner";
+  updatedAt?: string;
 };
 
 export type CheckList = {
@@ -104,6 +108,7 @@ export type CheckList = {
   anyoneCanDone: boolean;
   createdAt: string;
   items: ListItem[];
+  updatedAt?: string;
 };
 
 export type VoteOption = { id: string; text: string };
@@ -116,6 +121,10 @@ export type VotePoll = {
   createdBy: "me" | "partner";
   myChoice?: string;
   partnerChoice?: string;
+  /** True when the partner has voted and the option is still hidden. */
+  partnerVoted?: boolean;
+  updatedAt?: string;
+  deleted?: boolean;
 };
 
 export type Capsule = {
@@ -126,6 +135,9 @@ export type Capsule = {
   opensAt: string;
   createdAt: string;
   author: "me" | "partner";
+  updatedAt?: string;
+  sealed?: boolean;
+  deleted?: boolean;
 };
 
 export type CardKind = "ean13" | "code128" | "qr";
@@ -136,6 +148,7 @@ export type LoyaltyCard = {
   kind: CardKind;
   color: string;
   owner?: "me" | "partner";
+  updatedAt?: string;
 };
 export type ChatMsg = {
   id: string;
@@ -204,6 +217,7 @@ export type Person = {
   relation: string;
   note: string;
   noYear: boolean;
+  updatedAt?: string;
 };
 
 export type QuizState = {
@@ -242,6 +256,36 @@ export type DailyState = {
   partnerAnswered?: boolean;
 };
 
+export type ArchiveLife = {
+  id: string;
+  pairId: string;
+  purgeAt: string;
+  reason: "consent" | "auto";
+  mine: boolean;
+  partner: boolean;
+  blocked: string | null;
+};
+
+export type PairNotice = {
+  id: string;
+  actorId: string;
+  kind: string;
+  title: string;
+  at: string;
+};
+
+type HeldShared = {
+  capsules: Capsule[];
+  lists: CheckList[];
+  notes: Note[];
+  noteFolders: NoteFolder[];
+  votes: VotePoll[];
+  events: EventItem[];
+  cards: LoyaltyCard[];
+  people: Person[];
+  budget: BudgetState;
+};
+
 type CoupleState = {
   pairCode: string | null;
   seat: "a" | "b";
@@ -258,6 +302,13 @@ type CoupleState = {
   inviteCode: string | null;
   deletedTaskIds: string[];
   deletedWishIds: string[];
+  deletedSharedIds: string[];
+  breakup: BreakupView | null;
+  archive: ArchiveLife | null;
+  seenNoticeIds: string[];
+  capsuleSeededPairId: string | null;
+  budgetUpdatedAt: string | null;
+  heldShared: HeldShared[];
   myBirthday: string;
   partnerBirthday: string;
   myBirthdayEdits: number;
@@ -496,6 +547,13 @@ function blankPersonal(ownerId: string | null): Partial<CoupleState> {
     inviteCode: null,
     deletedTaskIds: [],
     deletedWishIds: [],
+    deletedSharedIds: [],
+    breakup: null,
+    archive: null,
+    seenNoticeIds: [],
+    capsuleSeededPairId: null,
+    budgetUpdatedAt: null,
+    heldShared: [],
     myBirthday: "",
     partnerBirthday: "",
     myBirthdayEdits: 0,
@@ -565,6 +623,13 @@ export const useCouple = create<CoupleState>()(
       inviteCode: null,
       deletedTaskIds: [],
       deletedWishIds: [],
+      deletedSharedIds: [],
+      breakup: null,
+      archive: null,
+      seenNoticeIds: [],
+      capsuleSeededPairId: null,
+      budgetUpdatedAt: null,
+      heldShared: [],
       myBirthday: "",
       partnerBirthday: "",
       myBirthdayEdits: 0,
@@ -701,7 +766,30 @@ export const useCouple = create<CoupleState>()(
           deletedTaskIds: [...new Set([...get().deletedTaskIds, ...tasks])],
           deletedWishIds: [...new Set([...get().deletedWishIds, ...wishes])],
         }),
-      leavePair: () =>
+      leavePair: () => {
+        const cur = get();
+        const seeded = Boolean(cur.capsuleSeededPairId && cur.capsuleSeededPairId === cur.pairCode);
+        const bundle: HeldShared = {
+          capsules: cur.capsules,
+          lists: cur.lists,
+          notes: cur.notes,
+          noteFolders: cur.noteFolders,
+          votes: cur.votes,
+          events: cur.events,
+          cards: cur.cards,
+          people: cur.people,
+          budget: cur.budget,
+        };
+        const keep =
+          !seeded &&
+          (bundle.capsules.length ||
+            bundle.lists.length ||
+            bundle.notes.length ||
+            bundle.votes.length ||
+            bundle.events.length ||
+            bundle.cards.length ||
+            bundle.people.length ||
+            bundle.budget.txs.length);
         set({
           pairCode: null,
           seat: "a",
@@ -715,6 +803,8 @@ export const useCouple = create<CoupleState>()(
           wishes: [],
           deletedTaskIds: [],
           deletedWishIds: [],
+          deletedSharedIds: [],
+          breakup: null,
           partnerUserId: null,
           partnerName: FALLBACK_PARTNER_NAME,
           partnerColor: null,
@@ -727,7 +817,32 @@ export const useCouple = create<CoupleState>()(
           chatUnread: 0,
           chatTarget: null,
           activity: emptyActivity(),
-        }),
+          capsules: [],
+          lists: [],
+          notes: [],
+          noteFolders: [],
+          votes: [],
+          events: [],
+          cards: [],
+          people: [],
+          gettingMarried: false,
+          weddingDate: "",
+          budget: {
+            currency: "USD",
+            txs: [],
+            categories: [],
+            accounts: [],
+            monthLimit: null,
+            monthLimitFrom: null,
+            catLimits: {},
+            limitLog: [],
+            recurring: [],
+            alerts: [],
+          },
+          budgetUpdatedAt: null,
+          heldShared: keep ? [...cur.heldShared, bundle].slice(-3) : cur.heldShared,
+        });
+      },
       setMyBirthday: (iso) => {
         const value = iso.trim();
         if (!value) return false;
@@ -851,7 +966,7 @@ export const useCouple = create<CoupleState>()(
         }),
       addEvent: (title, date) =>
         set({
-          events: [{ id: crypto.randomUUID(), title, date }, ...get().events],
+          events: [{ id: crypto.randomUUID(), title, date, updatedAt: stamp() }, ...get().events],
         }),
       addWish: (input) =>
         set({
@@ -908,6 +1023,7 @@ export const useCouple = create<CoupleState>()(
                 done: false,
                 addedBy: "me" as const,
               })),
+              updatedAt: stamp(),
             },
             ...get().lists,
           ],
@@ -929,6 +1045,7 @@ export const useCouple = create<CoupleState>()(
                       addedBy: "me",
                     },
                   ],
+                  updatedAt: stamp(),
                 },
           ),
         }),
@@ -940,14 +1057,19 @@ export const useCouple = create<CoupleState>()(
               : {
                   ...l,
                   items: l.items.map((i) => (i.id === itemId ? { ...i, ...input } : i)),
+                  updatedAt: stamp(),
                 },
           ),
         }),
       updateList: (id, input) =>
         set({
-          lists: get().lists.map((l) => (l.id === id ? { ...l, ...input } : l)),
+          lists: get().lists.map((l) => (l.id === id ? { ...l, ...input, updatedAt: stamp() } : l)),
         }),
-      deleteList: (id) => set({ lists: get().lists.filter((l) => l.id !== id) }),
+      deleteList: (id) =>
+        set({
+          lists: get().lists.filter((l) => l.id !== id),
+          deletedSharedIds: [...new Set([...get().deletedSharedIds, `list:${id}`])],
+        }),
       toggleListItem: (listId, itemId) =>
         set({
           lists: get().lists.map((l) =>
@@ -956,6 +1078,7 @@ export const useCouple = create<CoupleState>()(
               : {
                   ...l,
                   items: l.items.map((i) => (i.id === itemId ? { ...i, done: !i.done } : i)),
+                  updatedAt: stamp(),
                 },
           ),
         }),
@@ -966,6 +1089,7 @@ export const useCouple = create<CoupleState>()(
               id: crypto.randomUUID(),
               createdAt: new Date().toISOString(),
               author: "me",
+              updatedAt: stamp(),
               ...input,
             },
             ...get().notes,
@@ -973,13 +1097,17 @@ export const useCouple = create<CoupleState>()(
         }),
       updateNote: (id, input) =>
         set({
-          notes: get().notes.map((n) => (n.id === id ? { ...n, ...input } : n)),
+          notes: get().notes.map((n) => (n.id === id ? { ...n, ...input, updatedAt: stamp() } : n)),
         }),
-      deleteNote: (id) => set({ notes: get().notes.filter((n) => n.id !== id) }),
+      deleteNote: (id) =>
+        set({
+          notes: get().notes.filter((n) => n.id !== id),
+          deletedSharedIds: [...new Set([...get().deletedSharedIds, `note:${id}`])],
+        }),
       addNoteFolder: (title, color) => {
         const id = crypto.randomUUID();
         set({
-          noteFolders: [{ id, title, color }, ...get().noteFolders],
+          noteFolders: [{ id, title, color, updatedAt: stamp() }, ...get().noteFolders],
         });
         return id;
       },
@@ -995,6 +1123,7 @@ export const useCouple = create<CoupleState>()(
                 .map((text) => ({ id: crypto.randomUUID(), text })),
               createdAt: new Date().toISOString(),
               createdBy: "me",
+              updatedAt: stamp(),
             },
             ...get().votes,
           ],
@@ -1006,10 +1135,14 @@ export const useCouple = create<CoupleState>()(
               ? v
               : who === "partner"
                 ? { ...v, partnerChoice: optionId }
-                : { ...v, myChoice: optionId },
+                : { ...v, myChoice: optionId, updatedAt: stamp() },
           ),
         }),
-      deleteVote: (id) => set({ votes: get().votes.filter((v) => v.id !== id) }),
+      deleteVote: (id) =>
+        set({
+          votes: get().votes.filter((v) => v.id !== id),
+          deletedSharedIds: [...new Set([...get().deletedSharedIds, `vote:${id}`])],
+        }),
       addCapsule: (input) =>
         set({
           capsules: [
@@ -1021,11 +1154,16 @@ export const useCouple = create<CoupleState>()(
               opensAt: input.opensAt,
               createdAt: new Date().toISOString(),
               author: "me",
+              updatedAt: stamp(),
             },
             ...get().capsules,
           ],
         }),
-      deleteCapsule: (id) => set({ capsules: get().capsules.filter((c) => c.id !== id) }),
+      deleteCapsule: (id) =>
+        set({
+          capsules: get().capsules.filter((c) => c.id !== id),
+          deletedSharedIds: [...new Set([...get().deletedSharedIds, `capsule:${id}`])],
+        }),
       setQuiz: (patch) => set({ quiz: { ...get().quiz, ...patch } }),
       resetQuiz: () =>
         set({
@@ -1058,10 +1196,14 @@ export const useCouple = create<CoupleState>()(
       },
       setDaily: (daily) => set({ daily }),
       addCard: (input) =>
-        set({ cards: [{ id: crypto.randomUUID(), ...input }, ...get().cards] }),
+        set({ cards: [{ id: crypto.randomUUID(), ...input, updatedAt: stamp() }, ...get().cards] }),
       updateCard: (id, input) =>
-        set({ cards: get().cards.map((c) => (c.id === id ? { ...c, ...input } : c)) }),
-      deleteCard: (id) => set({ cards: get().cards.filter((c) => c.id !== id) }),
+        set({ cards: get().cards.map((c) => (c.id === id ? { ...c, ...input, updatedAt: stamp() } : c)) }),
+      deleteCard: (id) =>
+        set({
+          cards: get().cards.filter((c) => c.id !== id),
+          deletedSharedIds: [...new Set([...get().deletedSharedIds, `card:${id}`])],
+        }),
       addChat: (text, cardId) =>
         set({
           chat: [
@@ -1252,13 +1394,17 @@ export const useCouple = create<CoupleState>()(
       setGettingMarried: (on, date) => set({ gettingMarried: on, weddingDate: date ?? get().weddingDate }),
       addPerson: (input) =>
         set({
-          people: [{ id: crypto.randomUUID(), ...input }, ...get().people],
+          people: [{ id: crypto.randomUUID(), ...input, updatedAt: stamp() }, ...get().people],
         }),
       updatePerson: (id, input) =>
         set({
-          people: get().people.map((p) => (p.id === id ? { ...p, ...input } : p)),
+          people: get().people.map((p) => (p.id === id ? { ...p, ...input, updatedAt: stamp() } : p)),
         }),
-      deletePerson: (id) => set({ people: get().people.filter((p) => p.id !== id) }),
+      deletePerson: (id) =>
+        set({
+          people: get().people.filter((p) => p.id !== id),
+          deletedSharedIds: [...new Set([...get().deletedSharedIds, `person:${id}`])],
+        }),
       openTask: (id, from) => {
         if (id) {
           set({ openTaskId: id, taskReturn: from ?? get().tab });
@@ -1296,6 +1442,13 @@ export const useCouple = create<CoupleState>()(
           inviteCode: raw.inviteCode ?? null,
           deletedTaskIds: raw.deletedTaskIds ?? [],
           deletedWishIds: raw.deletedWishIds ?? [],
+          deletedSharedIds: raw.deletedSharedIds ?? [],
+          breakup: null,
+          archive: null,
+          seenNoticeIds: raw.seenNoticeIds ?? [],
+          capsuleSeededPairId: raw.capsuleSeededPairId ?? null,
+          budgetUpdatedAt: raw.budgetUpdatedAt ?? null,
+          heldShared: raw.heldShared ?? [],
           localOwnerId: typeof raw.localOwnerId === "string" && raw.localOwnerId ? raw.localOwnerId : null,
           myColor: raw.myColor === "blue" || raw.myColor === "pink" ? raw.myColor : null,
           partnerColor: raw.partnerColor === "blue" || raw.partnerColor === "pink" ? raw.partnerColor : null,

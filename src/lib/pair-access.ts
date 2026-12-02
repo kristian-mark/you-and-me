@@ -17,6 +17,8 @@ export type PairRow = {
   b_user_id: string | null;
   created_at?: string;
   together_since?: string | null;
+  getting_married?: boolean | null;
+  wedding_date?: string | null;
 };
 
 export type Membership = {

@@ -41,6 +41,7 @@ import {
   type AlbumPhoto,
   type TrashPhoto,
 } from "@/lib/album-server";
+import { MediaLocked } from "@/components/media-locked";
 import { SheetHeader } from "@/components/sheet-header";
 import { shareToChat } from "@/lib/chat-nav";
 import { useCouple, usePlayerColors } from "@/lib/couple-store";
@@ -52,6 +53,7 @@ type Page = "home" | "all" | "album" | "space" | "trash" | "new" | "cover" | "li
 type UploadState = { done: number; total: number; fraction: number } | null;
 
 export function AlbumScreen({ onBack }: { onBack: () => void }) {
+  const locked = useCouple((s) => Boolean(s.breakup));
   const myUserId = useCouple((s) => s.myUserId);
   const myName = useCouple((s) => s.myName);
   const partnerName = useCouple((s) => s.partnerName);
@@ -82,7 +84,7 @@ export function AlbumScreen({ onBack }: { onBack: () => void }) {
   const epoch = useRef(0);
   pageRef.current = page;
 
-  useScreenPoll("album", true, LIST_POLL_MS, async () => {
+  useScreenPoll("album", !locked, LIST_POLL_MS, async () => {
     const ticket = ++epoch.current;
     const next = await getAlbumHome();
     if (ticket !== epoch.current) return;
@@ -199,6 +201,8 @@ export function AlbumScreen({ onBack }: { onBack: () => void }) {
       />
     </>
   );
+
+  if (locked) return <MediaLocked title="Альбом" onBack={onBack} />;
 
   let body: ReactNode = <p className="px-5 pt-16 text-muted">{error || "Собираем альбом…"}</p>;
 

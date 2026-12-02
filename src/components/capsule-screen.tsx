@@ -101,9 +101,14 @@ function CapsuleRow({
 }) {
   const opens = parseDay(capsule.opensAt);
   const days = differenceInCalendarDays(opens, new Date());
-  const locked = capsule.author === "me" || days > 0;
+  const locked = capsule.author === "me" || days > 0 || Boolean(capsule.sealed);
+  const Tag = locked ? "div" : "button";
   return (
-    <div className="overflow-hidden rounded-[22px] border-r-4 border-blue bg-raised px-4 py-4">
+    <Tag
+      type={locked ? undefined : "button"}
+      onClick={locked ? undefined : onOpen}
+      className="w-full overflow-hidden rounded-[22px] border-r-4 border-blue bg-raised px-4 py-4 text-left"
+    >
       <div className="flex items-start gap-3">
         <LockKeyhole className="mt-0.5 size-6 shrink-0 text-muted" />
         <div className="min-w-0 flex-1">
@@ -115,7 +120,7 @@ function CapsuleRow({
           </p>
         </div>
       </div>
-    </div>
+    </Tag>
   );
 }
 
@@ -245,7 +250,7 @@ function CapsuleDetail({ capsule, onBack }: { capsule: Capsule; onBack: () => vo
   const opens = parseDay(capsule.opensAt);
   const days = differenceInCalendarDays(opens, new Date());
   const locked = days > 0;
-  const canRead = !locked;
+  const canRead = !locked && Boolean(capsule.body);
 
   return (
     <section className="flex min-h-0 flex-1 flex-col px-5 pb-8">

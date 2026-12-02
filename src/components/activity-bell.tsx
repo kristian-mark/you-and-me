@@ -19,6 +19,15 @@ function ActivitySheet({ onClose }: { onClose: () => void }) {
   const accent = pieceText(colors.partner);
 
   const readAll = () => {
+    const ids = useCouple
+      .getState()
+      .activity.items.filter((item) => item.section === "pair")
+      .map((item) => item.targetId);
+    if (ids.length) {
+      useCouple.setState({
+        seenNoticeIds: [...new Set([...useCouple.getState().seenNoticeIds, ...ids])],
+      });
+    }
     beginActivityClear();
     useCouple.getState().clearActivity();
     onClose();
@@ -28,6 +37,11 @@ function ActivitySheet({ onClose }: { onClose: () => void }) {
   };
 
   const openItem = (item: ActivityItem) => {
+    if (item.section === "pair") {
+      useCouple.setState({
+        seenNoticeIds: [...new Set([...useCouple.getState().seenNoticeIds, item.targetId])],
+      });
+    }
     useCouple.getState().forgetActivityItem(item.id);
     onClose();
     openActivity(item);

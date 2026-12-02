@@ -26,6 +26,7 @@ export function openActivity(item: ActivityItem) {
     store.setMore("test");
     return;
   }
+  if (item.section === "pair") return;
   if (item.section === "wishes") {
     store.setTab("wishes");
     if (item.action !== "deleted") store.setChatTarget({ kind: "wish", id: item.targetId });

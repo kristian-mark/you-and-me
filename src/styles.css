@@ -159,6 +159,10 @@
   padding-right: env(safe-area-inset-right, 0px);
 }
 
+html[data-breakup="pending"] .fixed.inset-0 {
+  top: var(--breakup-banner-h, 0px);
+}
+
 /* px-5 on the same element was losing to the rule above, so side padding became 0. */
 .safe-pad.px-5 {
   padding-left: max(1.25rem, env(safe-area-inset-left, 0px));

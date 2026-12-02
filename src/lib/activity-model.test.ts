@@ -15,6 +15,7 @@ import {
   emptyActivityCounts,
   feminineName,
   moreActivityCount,
+  noticeDraft,
   SECTION_MARK,
   selectActivity,
   taskActivityAction,
@@ -122,6 +123,32 @@ test("russian lines follow the partner name and never describe my own verb choic
   assert.equal(activityPreview({ action: "created", title: "Куртка" }), "");
   assert.equal(activityText("Алина", { section: "test", action: "quiz", title: "" }), "Алина прошла тест совместимости");
   assert.equal(activityText("Партнёр", { section: "test", action: "remind", title: "" }), "Партнёр зовёт пройти тест");
+  assert.equal(
+    activityText("Алина", { section: "pair", action: "breakup_refuse", title: "" }),
+    "Алина отказалась расторгнуть пару",
+  );
+  assert.equal(
+    activityText("Партнёр", { section: "pair", action: "breakup_auto", title: "" }),
+    "Пара расторгнута: три попытки не сработали",
+  );
+  const own = noticeDraft({
+    id: "n1",
+    actor_user_id: ME,
+    kind: "request",
+    created_at: "2026-12-01T00:00:00.000Z",
+    title: "",
+  });
+  const theirs = noticeDraft({
+    id: "n2",
+    actor_user_id: PARTNER,
+    kind: "request",
+    created_at: "2026-12-01T00:00:00.000Z",
+    title: "",
+  });
+  const snap = selectActivity(ME, [own!, theirs!], []);
+  assert.equal(snap.items.length, 1);
+  assert.equal(snap.items[0]?.actorId, PARTNER);
+  assert.equal(snap.counts.pair, 1);
 });
 
 test("chat messages do not add to the task badge, and the bell adds them once", () => {

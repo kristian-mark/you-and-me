@@ -175,17 +175,17 @@ function VoteDetail({ vote, onBack }: { vote: VotePoll; onBack: () => void }) {
           </div>
           <div
             className={`min-w-0 rounded-[22px] p-4 ${
-              vote.partnerChoice ? "bg-raised" : "border border-dashed border-line bg-transparent"
+              vote.partnerChoice || vote.partnerVoted ? "bg-raised" : "border border-dashed border-line bg-transparent"
             }`}
           >
-            {vote.partnerChoice ? (
+            {vote.partnerChoice || vote.partnerVoted ? (
               <div className={`h-1 -mx-4 -mt-4 mb-4 rounded-t-[22px] ${pieceBg(colors.partner)}`} />
             ) : null}
             <p className="flex min-w-0 items-center gap-2 text-[14px] text-muted">
               <span className={`size-3 shrink-0 rounded-full ${pieceBg(colors.partner)}`} />
               <span className="truncate">{partnerName}</span>
             </p>
-            {vote.partnerChoice ? (
+            {vote.partnerChoice || vote.partnerVoted ? (
               <>
                 <p className="mt-3 text-[18px] font-medium">{revealed ? partnerLabel : "· · ·"}</p>
                 <p className={`mt-4 text-[12px] font-semibold tracking-[0.08em] uppercase ${pieceText(colors.partner)}`}>
@@ -220,18 +220,9 @@ function VoteDetail({ vote, onBack }: { vote: VotePoll; onBack: () => void }) {
               Твой выбор скрыт, пока {partnerName} не проголосует
             </p>
             <p className="mt-3 text-[14px] leading-5 text-muted">
-              Чтобы никто не подстраивался под ответ другого — в этом весь смысл
+              Чтобы никто не подстраивался под ответ другого — в этом весь смысл. Ответ{" "}
+              {partnerName} появится здесь сам, когда проголосует.
             </p>
-            <button
-              type="button"
-              onClick={() => {
-                const other = vote.options.find((o) => o.id !== vote.myChoice) ?? vote.options[0];
-                if (other) castVote(vote.id, other.id, "partner");
-              }}
-              className="mt-5 text-sm text-muted underline-offset-2"
-            >
-              Отметить, что {partnerName} уже ответила
-            </button>
           </div>
         )}
       </section>

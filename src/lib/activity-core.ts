@@ -1,7 +1,10 @@
 /** Load partner activity and move read cursors. The secret key is the only database path. */
 
+import { noticesForPair } from "@/lib/archive-core";
+import { touchPair } from "@/lib/breakup-core";
 import { unreadFilter, unreadLowerBound } from "@/lib/chat-model";
-import { myPairId, requirePairId } from "@/lib/pair-access";
+import { NotPairedError } from "@/lib/not-paired";
+import { myPairId } from "@/lib/pair-access";
 import { eqFilter, sbSelect, sbUpsert } from "@/lib/supabase-app";
 import {
   albumRecordDraft,
@@ -11,6 +14,7 @@ import {
   hasSectionMark,
   likeDraft,
   photoDraft,
+  noticeDraft,
   quizDrafts,
   SECTION_MARK,
   SEEDED_SECTIONS,
@@ -101,11 +105,13 @@ async function chatPart(pairId: string, userId: string): Promise<{ drafts: Activ
 }
 
 export async function loadActivity(userId: string): Promise<ActivitySnapshot> {
-  const pairId = await requirePairId(userId);
+  const touched = await touchPair(userId);
+  if (!touched.pairId) throw new NotPairedError();
+  const pairId = touched.pairId;
   const marks = await readMarks(pairId, userId);
   if (!marks) return emptyActivity();
 
-  const [tasks, wishes, photos, albums, likes, answers, quiz, chat] = await Promise.all([
+  const [tasks, wishes, photos, albums, likes, answers, quiz, chat, notices] = await Promise.all([
     optional(
       () =>
         sbSelect<{ id: string; title: string; updated_at: string; payload: unknown }>(
@@ -170,6 +176,7 @@ export async function loadActivity(userId: string): Promise<ActivitySnapshot> {
       [],
     ),
     optional(() => chatPart(pairId, userId), { drafts: [], mark: null, count: 0 }),
+    optional(() => noticesForPair(pairId), []),
   ]);
 
   const drafts: ActivityDraft[] = [
@@ -199,6 +206,10 @@ export async function loadActivity(userId: string): Promise<ActivitySnapshot> {
     }),
     ...quiz.flatMap((row) => quizDrafts(row)),
     ...chat.drafts,
+    ...notices.flatMap((row) => {
+      const draft = noticeDraft(row);
+      return draft ? [draft] : [];
+    }),
   ];
 
   const now = new Date().toISOString();

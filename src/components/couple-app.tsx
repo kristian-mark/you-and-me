@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { ActivityFloat } from "@/components/activity-bell";
+import { ActivityBell, ActivityFloat } from "@/components/activity-bell";
+import { BreakupBanner } from "@/components/breakup-banner";
 import { DatePicker } from "@/components/date-picker";
 import { PairCode } from "@/components/pair-code";
 import { LoginNotice } from "@/components/login-notice";
@@ -46,18 +47,24 @@ import {
   getMyPair,
   joinByInvite,
   saveMyProfile,
+  savePairPlan,
   saveTogetherSince,
   type PairProfile,
 } from "@/lib/pair-server";
+import { refreshPairShared } from "@/lib/shared-live";
+import { restorePair } from "@/lib/breakup-server";
 import { savePairTask } from "@/lib/pair-tasks";
 import { packWish, savePairWish } from "@/lib/pair-wishes";
 import { refreshCoupleQuiz } from "@/lib/quiz-live";
 import { activityResultIsStale, activityStamp } from "@/lib/activity-gate";
-import { ACTIVITY_POLL_MS, visibleSection, withoutSection } from "@/lib/activity-model";
+import { ACTIVITY_POLL_MS, noticeDraft, selectActivity, visibleSection, withoutSection } from "@/lib/activity-model";
+import { isBreakupLockedError } from "@/lib/breakup-model";
+import { refreshPairCapsules } from "@/lib/capsule-live";
 import { getPairActivity, markActivitySection } from "@/lib/activity-server";
 import { CHAT_BADGE_POLL_MS } from "@/lib/chat-model";
 import { getChatBadge } from "@/lib/chat-server";
 import {
+  LIST_POLL_MS,
   PAIR_POLL_MS,
   PAIR_WAIT_POLL_MS,
   refreshScreen,
@@ -65,7 +72,7 @@ import {
   useScreenPoll,
 } from "@/lib/screen-poll";
 
-setPollErrorGuard(absorbUnpaired);
+setPollErrorGuard((error) => absorbUnpaired(error) || isBreakupLockedError(error));
 
 function withoutPartner(profile: PairProfile): PairProfile {
   return {
@@ -96,6 +103,7 @@ function PairGate() {
   const pairEpoch = useRef(0);
   const pushedAnniversary = useRef("");
   const pushedEmail = useRef("");
+  const pushedWedding = useRef("");
 
   // Names and dates are slow. A dissolved pair is also reported by the faster
   // activity, chat, and list polls, which answer `not_paired`.
@@ -110,6 +118,7 @@ function PairGate() {
         current?.partner || current?.pairId ? withoutPartner(current) : current,
       );
       if (reason === "partner") setNotice(PARTNER_LEFT_MESSAGE);
+      void refreshScreen("pair");
     });
   }, []);
 
@@ -185,13 +194,41 @@ function PairGate() {
         serverUnpaired.current = !next.partner;
         if (next.partner) {
           setNotice("");
+          useCouple.setState({ breakup: next.breakup, archive: next.archive });
+          if (next.gettingMarried || next.weddingDate) {
+            useCouple.getState().setGettingMarried(next.gettingMarried, next.weddingDate ?? "");
+          } else if (
+            (useCouple.getState().gettingMarried || useCouple.getState().weddingDate) &&
+            pushedWedding.current !== next.pairId
+          ) {
+            pushedWedding.current = next.pairId ?? "";
+            void savePairPlan({
+              data: {
+                gettingMarried: useCouple.getState().gettingMarried,
+                weddingDate: useCouple.getState().weddingDate || null,
+              },
+            }).catch(() => undefined);
+          }
           partnerArrived();
           void refreshCoupleQuiz().catch((quizError: unknown) => {
             absorbUnpaired(quizError);
           });
         } else if (stalePair) {
           endLocalPair("partner");
-          setNotice(PARTNER_LEFT_MESSAGE);
+          useCouple.setState({ archive: next.archive });
+          setNotice(next.archive ? "" : PARTNER_LEFT_MESSAGE);
+        } else {
+          useCouple.setState({ breakup: null, archive: next.archive });
+        }
+        if (!next.partner && next.notice && !useCouple.getState().seenNoticeIds.includes(next.notice.id)) {
+          const draft = noticeDraft({
+            id: next.notice.id,
+            actor_user_id: next.notice.actorId,
+            kind: next.notice.kind,
+            created_at: next.notice.at,
+            title: next.notice.title,
+          });
+          if (draft) useCouple.getState().setActivity(selectActivity(next.userId, [draft], []));
         }
       } catch (err) {
         const raw = err instanceof Error ? err.message : "Облако не ответило";
@@ -296,11 +333,13 @@ function InviteScreen({
   const pretty = birthday ? formatRuDay(birthday, "long") : "Выбрать дату";
 
   return (
-    <main className="app-frame safe-pad flex min-h-dvh flex-col px-5 pt-12 pb-10">
+    <main className="app-frame safe-pad flex min-h-dvh min-w-0 flex-col overflow-x-hidden px-5 pt-12 pb-[max(2.5rem,env(safe-area-inset-bottom))]">
       <LoginNotice className="pt-3" />
-      <div>
-        <h1 className="text-[34px] font-semibold tracking-tight">Мы</h1>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <h1 className="min-w-0 text-[34px] font-semibold tracking-tight">Мы</h1>
+        <ActivityBell />
       </div>
+      {profile.archive ? <RecoveryCard archive={profile.archive} onDone={() => void refreshScreen("pair")} /> : null}
       <div className="mt-8">
         <PairCode code={profile.inviteCode} label="Твой код навсегда" size="lg" framed={false} />
       </div>
@@ -352,6 +391,63 @@ function InviteScreen({
         />
       ) : null}
     </main>
+  );
+}
+
+function localDay(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 10);
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function RecoveryCard({
+  archive,
+  onDone,
+}: {
+  archive: NonNullable<PairProfile["archive"]>;
+  onDone: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const until = formatRuDay(localDay(archive.purgeAt), "long");
+  return (
+    <section className="mt-6 min-w-0 rounded-[22px] bg-raised px-4 py-4">
+      <p className="text-[16px] leading-6 break-words">
+        Пара расторгнута. Данные можно восстановить в течение 30 дней{until ? ` (до ${until})` : ""}.
+      </p>
+      {archive.mine && !archive.partner ? (
+        <p className="mt-2 text-[14px] leading-5 break-words text-muted">
+          Ты уже нажал. Пара вернётся, когда то же самое сделает партнёр.
+        </p>
+      ) : null}
+      {archive.partner && !archive.mine ? (
+        <p className="mt-2 text-[14px] leading-5 break-words text-muted">
+          Партнёр уже хочет вернуть пару. Нажми и ты.
+        </p>
+      ) : null}
+      {archive.blocked ? <p className="mt-2 text-[14px] leading-5 break-words text-[#e07a72]">{archive.blocked}</p> : null}
+      {error ? <p className="mt-2 text-[14px] leading-5 break-words text-[#e07a72]">{error}</p> : null}
+      <button
+        type="button"
+        disabled={busy || Boolean(archive.blocked) || archive.mine}
+        onClick={() => {
+          setBusy(true);
+          setError("");
+          void restorePair()
+            .then(() => onDone())
+            .catch((err: unknown) => setError(err instanceof Error ? err.message : "Не вышло восстановить"))
+            .finally(() => setBusy(false));
+        }}
+        className="mt-4 min-h-11 w-full rounded-full bg-cream px-4 py-3 text-[16px] font-semibold break-words text-cream-fg disabled:opacity-50"
+      >
+        {busy ? "Восстанавливаем…" : "Восстановить пару"}
+      </button>
+      <p className="mt-3 text-[13px] leading-5 break-words text-muted">
+        Можно связаться с кем-то другим. Старые данные доживут до срока, но вернуть их не выйдет, пока кто-то из вас уже в новой паре.
+      </p>
+    </section>
   );
 }
 
@@ -499,8 +595,17 @@ function AppShell() {
     };
   }, [wishes, myUserId, partnerUserId, localOwnerId]);
 
+  const joined = useCouple((s) => s.joined);
+  const breakup = useCouple((s) => s.breakup);
+  useScreenPoll("shared", joined, LIST_POLL_MS, refreshPairShared);
+  useScreenPoll("capsules", joined, LIST_POLL_MS, refreshPairCapsules);
+
   return (
-    <main className="app-frame safe-pad flex min-h-dvh min-w-0 flex-col bg-bg">
+    <main
+      className="app-frame safe-pad flex min-h-dvh min-w-0 flex-col overflow-x-hidden bg-bg"
+      style={breakup ? { paddingTop: "var(--breakup-banner-h, 9rem)" } : undefined}
+    >
+      <BreakupBanner />
       <LoginNotice
         onOpenHistory={() => {
           useCouple.getState().setTab("more");

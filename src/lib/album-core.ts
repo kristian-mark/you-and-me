@@ -16,7 +16,9 @@ import {
   trashDaysLeft,
   type StoredMime,
 } from "@/lib/album-model";
-import { requirePairId } from "@/lib/pair-access";
+import { touchPair } from "@/lib/breakup-core";
+import { BreakupLockedError } from "@/lib/breakup-model";
+import { NotPairedError } from "@/lib/not-paired";
 import {
   assertSafeId,
   eqFilter,
@@ -124,7 +126,10 @@ function inFilter(column: string, ids: string[]) {
 }
 
 async function requirePair(userId: string) {
-  return assertSafeId(await requirePairId(userId));
+  const touched = await touchPair(userId);
+  if (touched.pending) throw new BreakupLockedError();
+  if (!touched.pairId) throw new NotPairedError();
+  return assertSafeId(touched.pairId);
 }
 
 function limitBytes() {
