@@ -1,5 +1,6 @@
 import { createServerFn } from "@tanstack/react-start";
 import { authMiddleware } from "@/lib/auth/middleware";
+import { NotPairedError } from "@/lib/not-paired";
 import { membershipOf, type PairRow } from "@/lib/pair-access";
 import { assertSafeId, eqFilter, sbDelete, sbInsert, sbPatch, sbSelect } from "@/lib/supabase-app";
 import {
@@ -121,15 +122,15 @@ function seatOf(pair: PairRow, userId: string): Seat | null {
 
 function userOf(pair: PairRow, seat: Seat) {
   const id = seat === "a" ? pair.a_user_id : pair.b_user_id;
-  if (!id) throw new Error("Сначала соединитесь парой");
+  if (!id) throw new NotPairedError();
   return id;
 }
 
 async function requirePair(userId: string) {
   const member = await membershipOf(userId);
-  if (!member?.pair?.b_user_id || !member.pairId) throw new Error("Сначала соединитесь парой");
+  if (!member?.pair?.b_user_id || !member.pairId) throw new NotPairedError();
   const seat = seatOf(member.pair, userId);
-  if (!seat) throw new Error("Сначала соединитесь парой");
+  if (!seat) throw new NotPairedError();
   return { pair: member.pair, pairId: assertSafeId(member.pairId), seat };
 }
 

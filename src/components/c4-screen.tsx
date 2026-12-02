@@ -6,6 +6,8 @@ import { GAME_POLL_MS, pollFailureNotice, refreshScreen, useScreenPoll } from "@
 import { C4_COLS, C4_ROWS, c4Banner, c4Index, type C4MatchView } from "@/lib/turn/c4";
 import { loadC4Match, openNewC4Match, playC4Move } from "@/lib/turn/server";
 import { ScoreLine } from "@/components/score-line";
+import { isNotPairedError } from "@/lib/not-paired";
+import { absorbUnpaired } from "@/lib/pair-end";
 import { isConnectionFailure, userMessage } from "@/lib/user-message";
 
 function textOf(error: unknown) {
@@ -13,6 +15,7 @@ function textOf(error: unknown) {
 }
 
 function showFailure(error: unknown, setNotice: (value: string) => void) {
+  if (absorbUnpaired(error)) return;
   const text = textOf(error);
   if (isConnectionFailure(text)) return;
   setNotice(text);
@@ -49,6 +52,7 @@ export function ConnectFourMatch({ onBack }: { onBack: () => void; onAgain?: () 
         setNotice("");
       }
     } catch (error) {
+      if (isNotPairedError(error)) throw error;
       pollMisses.current += 1;
       const text = pollFailureNotice(pollMisses.current, textOf(error));
       if (text) {

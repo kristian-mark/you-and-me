@@ -33,6 +33,7 @@ import {
   type ChatKind,
   type SourceRow,
 } from "@/lib/chat-model";
+import { NotPairedError } from "@/lib/not-paired";
 import { membershipOf } from "@/lib/pair-access";
 import { eqFilter, sbDelete, sbInsert, sbPatch, sbSelect, sbUpsert, storageRemove, storageSign, storageUpload } from "@/lib/supabase-app";
 
@@ -77,7 +78,10 @@ async function gate(userId: string) {
       ? { id: me.pair.id, aUserId: me.pair.a_user_id, bUserId: me.pair.b_user_id ?? null }
       : null,
   );
-  if (!access.ok) throw new Error("Чат только для вашей пары");
+  if (!access.ok) {
+    if (access.reason === "none" || access.reason === "waiting") throw new NotPairedError();
+    throw new Error("Чат только для вашей пары");
+  }
   return access;
 }
 

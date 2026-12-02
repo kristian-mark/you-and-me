@@ -16,7 +16,7 @@ import {
   trashDaysLeft,
   type StoredMime,
 } from "@/lib/album-model";
-import { myPairId } from "@/lib/pair-access";
+import { requirePairId } from "@/lib/pair-access";
 import {
   assertSafeId,
   eqFilter,
@@ -124,9 +124,7 @@ function inFilter(column: string, ids: string[]) {
 }
 
 async function requirePair(userId: string) {
-  const pairId = await myPairId(userId);
-  if (!pairId) throw new Error("Сначала соединитесь парой");
-  return assertSafeId(pairId);
+  return assertSafeId(await requirePairId(userId));
 }
 
 function limitBytes() {
@@ -410,7 +408,10 @@ export async function updateCoupleAlbum(
   const pairId = await requirePair(userId);
   const album = await albumInPair(pairId, input.id);
   if (!album) throw new Error("Альбом не найден");
-  const patch: Record<string, unknown> = { updated_at: new Date().toISOString(), updated_by: userId };
+  const patch: Record<string, unknown> = {
+    updated_at: new Date().toISOString(),
+    updated_by: userId,
+  };
   if (input.title !== undefined) {
     const title = cleanTitle(input.title);
     if (!title) throw new Error("Напиши название");

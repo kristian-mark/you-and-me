@@ -210,6 +210,7 @@ export const leavePairRemote = createServerFn({ method: "POST" })
     await sbDelete("app_activity_reads", eqFilter("pair_id", pairId)).catch(() => undefined);
     await sbDelete("app_daily_answers", eqFilter("pair_id", pairId));
     await sbDelete("app_daily_open", eqFilter("pair_id", pairId));
+    await sbDelete("app_quiz", eqFilter("pair_id", pairId));
     await sbDelete("app_pairs", eqFilter("id", pairId));
     await sbDelete("app_tasks", eqFilter("pair_id", pairId));
     await sbDelete("app_wishes", eqFilter("pair_id", pairId));

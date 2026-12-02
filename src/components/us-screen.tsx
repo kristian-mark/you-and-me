@@ -8,7 +8,7 @@ import { SheetHeader } from "@/components/sheet-header";
 import { formatRuDay, RU_MONTHS, RU_MONTHS_SHORT, togetherChoiceLabel, toIsoDate } from "@/lib/dates";
 import { useCouple, usePlayerColors, viewedWishOwner, type Person } from "@/lib/couple-store";
 import { pieceBg } from "@/lib/pair-color";
-import { leaveSharedPair } from "@/lib/leave-pair";
+import { LeavePairConfirm } from "@/components/leave-pair-confirm";
 import { refreshPairTasks, refreshPairWishes } from "@/lib/pair-live";
 import { LIST_POLL_MS, useScreenPoll } from "@/lib/screen-poll";
 import { anniversaryCountdown, FALLBACK_MY_NAME, isoDay, togetherDay } from "@/lib/pair-identity";
@@ -274,7 +274,7 @@ function CoupleSettings({ onBack }: { onBack: () => void }) {
   const [page, setPage] = useState<"hub" | "people" | "dates" | "leave" | "name">("hub");
   if (page === "people") return <PeopleScreen onBack={() => setPage("hub")} />;
   if (page === "dates") return <DatesScreen onBack={() => setPage("hub")} />;
-  if (page === "leave") return <LeaveScreen onBack={() => setPage("hub")} />;
+  if (page === "leave") return <LeavePairConfirm onCancel={() => setPage("hub")} />;
   if (page === "name") return <NameScreen onBack={() => setPage("hub")} />;
   const bits = myName.trim().split(/\s+/);
   const first = bits[0] ?? myName;
@@ -680,48 +680,6 @@ function DatesScreen({ onBack }: { onBack: () => void }) {
           onClose={() => setPick(null)}
         />
       ) : null}
-    </section>
-  );
-}
-
-function LeaveScreen({ onBack }: { onBack: () => void }) {
-  return (
-    <section className="fixed inset-0 z-[80] flex flex-col bg-bg px-5 pb-8 pt-6">
-      <button type="button" onClick={onBack} className="text-left text-muted">
-        ‹ Настройки пары
-      </button>
-      <h1 className="mt-5 text-[34px] font-semibold tracking-tight">Выйти из пары</h1>
-      <p className="mt-3 text-[16px] leading-6 text-muted">
-        У каждого остаётся только своё. Общее удаляется у обоих.
-      </p>
-      <p className="mt-8 text-[12px] tracking-[0.14em] text-muted uppercase">останется у тебя</p>
-      <div className="mt-2 rounded-[22px] bg-raised px-4 py-4">
-        <p className="flex gap-2">
-          <span className="mt-1 size-2 shrink-0 rounded-full bg-[#7dce7a]" />
-          Хотелки, заметки, задачи и файлы, которые добавлял сам
-        </p>
-      </div>
-      <p className="mt-6 text-[12px] tracking-[0.14em] text-muted uppercase">удалится у обоих</p>
-      <div className="mt-2 space-y-3 rounded-[22px] bg-raised px-4 py-4">
-        <p className="flex gap-2">
-          <span className="mt-1 size-2 shrink-0 rounded-full bg-[#e07a4a]" />
-          Календарь пары, планы с тратами, карты, люди, капсулы и общие фото
-        </p>
-        <p className="flex gap-2">
-          <span className="mt-1 size-2 shrink-0 rounded-full bg-[#e07a4a]" />
-          Записи партнёра у тебя и твои — у партнёра
-        </p>
-      </div>
-      <p className="mt-4 text-[14px] leading-5 text-muted">
-        Удалённое не вернуть. Связаться снова можно когда угодно, но общее начнётся с нуля.
-      </p>
-      <button
-        type="button"
-        onClick={() => void leaveSharedPair().then(onBack).catch(() => undefined)}
-        className="mt-auto w-full rounded-full bg-[#d45a1f] py-4 text-[17px] font-semibold"
-      >
-        Выйти из пары
-      </button>
     </section>
   );
 }

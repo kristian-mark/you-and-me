@@ -1,7 +1,7 @@
 /** Load partner activity and move read cursors. The secret key is the only database path. */
 
 import { unreadFilter, unreadLowerBound } from "@/lib/chat-model";
-import { myPairId } from "@/lib/pair-access";
+import { myPairId, requirePairId } from "@/lib/pair-access";
 import { eqFilter, sbSelect, sbUpsert } from "@/lib/supabase-app";
 import {
   albumRecordDraft,
@@ -101,8 +101,7 @@ async function chatPart(pairId: string, userId: string): Promise<{ drafts: Activ
 }
 
 export async function loadActivity(userId: string): Promise<ActivitySnapshot> {
-  const pairId = await myPairId(userId);
-  if (!pairId) return emptyActivity();
+  const pairId = await requirePairId(userId);
   const marks = await readMarks(pairId, userId);
   if (!marks) return emptyActivity();
 

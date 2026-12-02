@@ -1,7 +1,12 @@
+import { beginSelfLeave, endLocalPair, finishSelfLeave } from "@/lib/pair-end";
 import { leavePairRemote } from "@/lib/pair-server";
-import { useCouple } from "@/lib/couple-store";
 
 export async function leaveSharedPair() {
-  await leavePairRemote();
-  useCouple.getState().leavePair();
+  beginSelfLeave();
+  try {
+    await leavePairRemote();
+    endLocalPair("self");
+  } finally {
+    finishSelfLeave();
+  }
 }
